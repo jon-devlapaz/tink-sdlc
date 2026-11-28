@@ -35,7 +35,7 @@ BUNDLE = {
     'tool-shell': '94710be00ed20f4cd001a59edfe52fdda426bccd8c8fe2540f039c76353e3118',
     'package.json': '0ac5c11fde54e8f33b5b7e79f3036220459ed52826611af5a324d3ec93526de8',
     'package-lock.json': '5dbb34c6f0281b9c87b9776629e98acc36911181b5b82dd516f7723d4ac870b9',
-    'worker.mjs': 'b109870f626232ecd5dfdd37c335a4d39eddff1e09a2b7ca1b6ee74dc02f4321',
+    'worker.mjs': 'cdbdb224e9cef583da20d22553deb755396a0c5fc6838f565219b5e7d906a908',
 }
 NODE_MINIMUM = (22, 19)
 

@@ -1,6 +1,7 @@
 // TEST ONLY: an offline provider for the Pi Durable worker. Each request appends to TEST_STUB_LEDGER and answers
 // from TEST_STUB_SCRIPT, a JSON list of responses: {"bash": "<command>"} asks for one bash call, {"text": "..."}
-// ends the turn. It never opens a connection.
+// ends the turn. It never opens a connection, but like Codex's cached WebSocket it keeps the event loop busy for
+// five minutes after each answer, so a worker that waits for an idle loop outlives its turn.
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { createAssistantMessageEventStream, createModels, createProvider } from '@earendil-works/pi-ai';
 
@@ -27,6 +28,7 @@ export function models() {
       usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
     };
+    setTimeout(() => {}, 5 * 60 * 1000);
     const events = createAssistantMessageEventStream();
     events.push({ type: 'done', reason: message.stopReason, message });
     events.end(message);
