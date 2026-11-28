@@ -6,7 +6,8 @@
 // continues a run a crash left pending instead of starting another; only an ended or failed run gets a new input.
 // An interrupted tool call is never run again: the model gets an interrupted result. Every committed message is
 // mirrored, in Pi's session format, to `<session>.jsonl` beside the store and as `message_end` events on stdout,
-// which the launcher and Tinkery read.
+// which the launcher and Tinkery read. Once the submission ends and its messages are mirrored, the worker exits, even
+// while a provider still holds a connection open; it never exits while its turn runs.
 // Refuses: a model absent from Pi's configured models, a launch over an existing store, and a resume without one.
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -164,3 +165,6 @@ await sync();
 await watch.stop();
 await harness.close(context);
 console.error(`pi-durable-worker: submission ${submission.id} ${outcome.status}.`);
+// Providers keep connections open after a turn (Codex caches its WebSocket for five minutes), which would keep
+// this process, and the step's "turn running" reading, alive.
+process.exit(0);

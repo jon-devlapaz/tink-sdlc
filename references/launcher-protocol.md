@@ -100,6 +100,8 @@ the same way.
 - An interrupted tool call is not replayed. The model gets an `interrupted` result, and the system prompt
   tells it to check a command's effects before running it again. Each command runs through `tool-shell`, which
   ends the command's process group when the worker dies.
+- The worker exits once its submission ends and its messages are mirrored, even while a provider still holds a
+  connection open, so a finished step never reads as running. It never exits while its turn runs.
 - Every committed message is mirrored in Pi's session format to `<session>.jsonl` in the session folder, and
   as `message_end` events in the step's `.pi.log`. `finished`, the cap count and cap-stop evidence read that
   mirror with `pi-launcher`'s code.
