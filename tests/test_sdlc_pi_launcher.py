@@ -177,6 +177,8 @@ class PiLauncherTests(StageBase):
             self.assertIn('As soon as the required machine checks pass, choose the relevant files and commit the candidate.', prompt)
             self.assertIn(f'what still needs human judgment to {self.report} before making any optional edits', prompt)
             self.assertIn(f'If no candidate has passed before you finish, commit your work in {self.root}', prompt)
+            self.assertIn('Never run sdlc.py step, stage or decide.', prompt)
+            self.assertNotIn('submit --commit', prompt)
             # tink-sdlc#168: fresh steps read the whole 55 KB guide before the first edit.
             guide = self.root / '_system/SDLC.md'
             self.assertIn(f'Of {guide}, read only #implementation-and-verification, #pinned-build-steps', prompt)
@@ -187,6 +189,18 @@ class PiLauncherTests(StageBase):
         self.report.with_name('build.md').write_text('TEST handoff')
         self.step('build', 'complete')
         self.assertEqual(self.contract()['state'], 'completed')
+
+    def test_verification_authorized_for_this_step_names_only_its_submission_command(self):
+        self.prepare()
+        path = self.root / 'runs/r/steps/build.json'
+        path.write_text(json.dumps({**self.contract(), 'verify_worker_commit': True}))
+        self.launch()
+        self.step('build', 'resume')
+        for argv in self.calls():
+            prompt = argv[-1]
+            self.assertIn(f'After writing the handoff and before optional edits, submit the candidate from {self.root}', prompt)
+            self.assertIn('`python3 _system/scripts/sdlc.py step r build submit --commit "$(git rev-parse HEAD)"`', prompt)
+            self.assertIn('your only allowed sdlc.py step operation. Never run sdlc.py stage or decide.', prompt)
 
     def test_a_later_step_is_pointed_at_what_the_previous_step_left(self):
         # tink-sdlc#168: a finish step never opened what the stopped step left.

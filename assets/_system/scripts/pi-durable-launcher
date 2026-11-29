@@ -30,7 +30,7 @@ import uuid
 HERE = Path(__file__).resolve().parent
 PROTOCOL = 'tink-sdlc-launcher'
 # The shared launcher code and the worker bundle; tests check these against the files.
-PI_LAUNCHER_SHA256 = '91cbd765d4421d00dc2d72368fe1eea1bade547575773a16436778e0cf5aae70'
+PI_LAUNCHER_SHA256 = 'd22cc7b590a3076f4224eede90fea15ae96c1174c12ce69812cf345bf76c222c'
 BUNDLE = {
     'response-budget.mjs': '95dbd2cd80f6bcfb7dba72bc9ccd7ab6c661069746477a3d7f5fc6437fe962fa',
     'tool-shell': '94710be00ed20f4cd001a59edfe52fdda426bccd8c8fe2540f039c76353e3118',
