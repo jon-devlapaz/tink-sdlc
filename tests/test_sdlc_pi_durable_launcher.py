@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import shutil
+import shlex
 import signal
 import subprocess
 import tempfile
@@ -172,6 +173,8 @@ class PiDurableLauncherTests(StageBase):
         self.assertEqual(self.marker.read_text(), 'ran\n', 'the interrupted command ran again')
         requests = self.requests()
         self.assertEqual([r['interrupted'] for r in requests], [False, True])
+        self.assertEqual([r.get('budget') for r in requests], [
+            f'Build response budget: {n} of 2 responses remain, including this response.' for n in (2, 1)])
         directory = Path(Path(self.root / 'runs/r/steps/build.session-dir').read_text())
         admissions = [json.loads(p.read_text()) for p in sorted(directory.glob('*.admitted'))]
         self.assertEqual(len({a['submission'] for a in admissions}), 1, 'resume admitted a second submission')
@@ -179,6 +182,51 @@ class PiDurableLauncherTests(StageBase):
         self.assertEqual(len(self.requests()), 2, 'a refused resume reached the provider')
         self.step('complete', '--stopped-by', 'cap')
         self.assertEqual(self.contract()['stopped_by'], 'cap')
+
+    def check_first_candidate_and_budget(self, classic=False):
+        if classic:
+            _, install = installed_home()
+            cli = install / 'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+            wrapper = self.base / 'TEST-pi'
+            stub = install / 'TEST-stub-models.mjs'
+            wrapper.write_text(f'#!/bin/sh\nexec node {shlex.quote(str(cli))} '
+                               f'--extension {shlex.quote(str(stub))} "$@"\n')
+            wrapper.chmod(0o755)
+            self.adapter = self.root / '_system/scripts/pi-launcher'
+            self.env['TINK_SDLC_PI'] = str(wrapper)
+        self.git('config', 'user.name', 'TEST worker')
+        self.git('config', 'user.email', 'worker@example.test')
+        self.stub({'bash': 'echo candidate > app.txt && test -s app.txt'},
+                  {'bash': "git add app.txt && git commit -qm candidate && "
+                           "{ git rev-parse HEAD; echo 'Passed: test -s app.txt'; "
+                           f"echo 'Human check: inspect the result'; }} > {shlex.quote(str(self.report))}"},
+                  {'text': 'The first candidate is committed and its handoff is saved.'},
+                  {'bash': 'echo polish > polish.txt'},
+                  {'text': 'A fifth request must never reach the model.'})
+        self.prepare(cap=4)
+        self.step('launch')
+        initial = self.contract()
+        self.wait(lambda: len(self.requests()) >= 3 and self.gone(initial['process_group']), 'first turn')
+        handoff = self.report.read_text()
+        candidate, checked, pending = handoff.splitlines()
+        self.assertEqual((checked, pending), ('Passed: test -s app.txt', 'Human check: inspect the result'))
+        self.assertEqual(self.git('show', f'{candidate}:app.txt').stdout, 'candidate\n')
+        self.step('resume')
+        self.assertEqual(self.contract()['session'], initial['session'])
+        self.wait(lambda: self.status_step().get('cap_stop'), 'the cap stop')
+        self.assertEqual(self.report.read_text(), handoff)
+        self.assertEqual(self.git('rev-parse', 'HEAD').stdout.strip(), candidate)
+        self.assertEqual(self.status_step()['cap_stop']['unfinished_files'], ['polish.txt'])
+        self.assertEqual([r.get('budget') for r in self.requests()], [
+            f'Build response budget: {n} of 4 responses remain, including this response.' for n in (4, 3, 2, 1)])
+        self.assertIn('already holds its cap of 4', self.step('resume', ok=False).stderr)
+        self.assertEqual(len(self.requests()), 4)
+
+    def test_classic_pi_shows_remaining_responses_and_preserves_the_candidate_across_resume(self):
+        self.check_first_candidate_and_budget(classic=True)
+
+    def test_durable_shows_remaining_responses_and_preserves_the_candidate_across_resume(self):
+        self.check_first_candidate_and_budget()
 
     def test_the_cap_stops_a_live_worker_and_records_its_last_shell_command(self):
         self.stub({'bash': f'printf "one\\n" >> {self.marker}'}, {'bash': 'sleep 60'})
@@ -211,7 +259,7 @@ class PiDurableLauncherTests(StageBase):
         self.assertFalse(empty.exists(), 'resolve installed something')
 
     def test_a_changed_pi_launcher_or_worker_is_refused(self):
-        for name in ('pi-launcher', 'pi-durable/worker.mjs'):
+        for name in ('pi-launcher', 'pi-durable/worker.mjs', 'pi-durable/response-budget.mjs'):
             path = self.root / '_system/scripts' / name
             original = path.read_bytes()
             path.write_bytes(original + b'\n# TEST change\n')
@@ -227,7 +275,7 @@ class PinnedDigestTests(unittest.TestCase):
         scripts = ROOT / 'assets/_system/scripts'
         source = (scripts / 'pi-durable-launcher').read_text()
         expected = {'pi-launcher': scripts / 'pi-launcher', **{name: scripts / 'pi-durable' / name
-                    for name in ('tool-shell', 'package.json', 'package-lock.json', 'worker.mjs')}}
+                    for name in ('tool-shell', 'package.json', 'package-lock.json', 'worker.mjs', 'response-budget.mjs')}}
         for name, path in expected.items():
             self.assertIn(hashlib.sha256(path.read_bytes()).hexdigest(), source, name)
 

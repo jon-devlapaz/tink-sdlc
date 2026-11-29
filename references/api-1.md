@@ -103,7 +103,9 @@ shows from the main checkout. The run then adds `checkout` (that path), `next_ac
   Optional `cap_stop` means the launcher stopped this admission and saved a checkpoint.
   It contains `cap`, `changed_files` (project paths changed since preparation or still
   uncommitted, or null when unavailable), `omitted_files`,
-  and `shell` (the last completed shell result, or null). The shell object contains
+  and `shell` (the last completed shell result, or null). New checkpoints also provide
+  `unfinished_files` (uncommitted project paths at the stop, or null when unavailable)
+  and `omitted_unfinished_files`. Older checkpoints omit both. The shell object contains
   `command`, `output`, and `error`. Text is bounded. It is not a Verify receipt.
   An active step with this checkpoint still needs explicit stop recording. A recorded
   cap stop retains the checkpoint. Recording a stop preserves this observed reason,

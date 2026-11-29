@@ -30,12 +30,13 @@ import uuid
 HERE = Path(__file__).resolve().parent
 PROTOCOL = 'tink-sdlc-launcher'
 # The shared launcher code and the worker bundle; tests check these against the files.
-PI_LAUNCHER_SHA256 = '566ccc1a803cbfa579064fa209d76659f41313610ae4a2cb64d97891342bf48b'
+PI_LAUNCHER_SHA256 = '91cbd765d4421d00dc2d72368fe1eea1bade547575773a16436778e0cf5aae70'
 BUNDLE = {
+    'response-budget.mjs': '95dbd2cd80f6bcfb7dba72bc9ccd7ab6c661069746477a3d7f5fc6437fe962fa',
     'tool-shell': '94710be00ed20f4cd001a59edfe52fdda426bccd8c8fe2540f039c76353e3118',
     'package.json': '0ac5c11fde54e8f33b5b7e79f3036220459ed52826611af5a324d3ec93526de8',
     'package-lock.json': '5dbb34c6f0281b9c87b9776629e98acc36911181b5b82dd516f7723d4ac870b9',
-    'worker.mjs': 'b109870f626232ecd5dfdd37c335a4d39eddff1e09a2b7ca1b6ee74dc02f4321',
+    'worker.mjs': 'b189ecd59564f94c11ac07b943aef582edf8c7b2a4554b4aa4c4449c165fe862',
 }
 NODE_MINIMUM = (22, 19)
 
@@ -177,6 +178,8 @@ def admit(pi, args, operation):
             '--session-id', session_id, '--model', f'{provider}/{model_id}', '--thinking', thinking,
             '--cwd', str(checkout), '--prompt-file', str(prompt), '--admitted', str(admitted),
             '--contract', str(Path(args.contract).resolve())]
+    if args.max_responses:
+        argv.extend(['--max-responses', str(args.max_responses)])
     log = Path(args.contract).with_name(f'{Path(args.contract).stem}.{operation}-{stamp}.pi.log')
     child_env = os.environ.copy()
     child_env['TINK_SDLC_STEP_SESSION'] = '1'
