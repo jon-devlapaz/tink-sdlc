@@ -430,6 +430,39 @@ class HereMode(StageBase):
 
 
 class WorktreeMode(StageBase):
+    def test_stage_three_identifies_its_build_from_every_checkout(self):
+        self.new_run('r')
+        self.commit_run()  # This real build needs no stage-open commit.
+        build = self.base / 'custom build'
+        observer = self.base / 'observer'
+        self.git('worktree', 'add', '--detach', str(observer))
+        def view(root):
+            return json.loads(self.sdlc('status', 'r', '--json', root=root).stdout)['run']
+
+        run_id = view(self.root)['run_id']
+        for option in ('--check', '--here'):
+            self.stage('r', 3, option)
+            self.assertIsNone(view(self.root)['build_checkout'])
+        self.stage('r', 3, '--worktree', str(build), env=IDENT)
+        for root in (self.root, observer, build):
+            self.assertEqual(view(root)['build_checkout'], {'path': str(build), 'run_id': run_id})
+        self.assertEqual(self.git('status', '--porcelain', cwd=build).stdout, '')
+
+        meta = build / 'runs/r/run.json'
+        original = meta.read_text()
+        meta.write_text(json.dumps({**json.loads(original), 'run_id': 'f0000000-0000-4000-8000-000000000000'}))
+        self.assertIsNone(view(build)['build_checkout'])
+        meta.write_text(original)
+        self.git('switch', '--detach', cwd=build)
+        self.assertIsNone(view(build)['build_checkout'])
+        self.git('switch', 'r', cwd=observer)
+        self.assertIsNone(view(observer)['build_checkout'])  # Same branch and committed run, different worktree.
+        self.git('switch', '--detach', cwd=observer)
+        self.git('switch', 'r', cwd=build)
+        relocated = self.base / 'relocated'
+        self.git('worktree', 'move', str(build), str(relocated))
+        self.assertIsNone(view(relocated)['build_checkout'])
+
     def test_fixture_git_maintenance_is_synchronous(self):
         for key in ['maintenance.autoDetach', 'gc.autoDetach']:
             self.assertEqual(self.git('config', '--get', key).stdout.strip(), 'false')
@@ -872,6 +905,24 @@ class CheckoutSetup(StageBase):
         self.assertNotIn('Launch prompt', result.stdout)
         self.assertFalse((self.wt / 'r').exists())
         self.assertEqual(self.git('branch', '--list', 'r').stdout.strip(), '')
+        self.assertIsNone(json.loads(self.sdlc('status', 'r', '--json').stdout)['run']['build_checkout'])
+
+    def test_stage_three_preserves_a_run_replaced_during_setup_without_certifying_it(self):
+        self.declare(['python3', '-c',
+                      "import os,json,uuid; from pathlib import Path\n"
+                      "if os.environ.get('TEST_REPLACE_RUN'):\n"
+                      " p=Path('runs/r/run.json'); m=json.loads(p.read_text()); "
+                      "p.write_text(json.dumps({**m, 'run_id': str(uuid.uuid4())}))"])
+        self.new_run('r')
+        run_id = json.loads((self.root / 'runs/r/run.json').read_text())['run_id']
+        failure = self.stage('r', 3, ok=False, env={**IDENT, 'TEST_REPLACE_RUN': '1'})
+        self.assertIn('run changed during stage 3', failure.stderr)
+        self.assertTrue((self.wt / 'r/runs/r/run.json').is_file())
+        self.assertTrue(self.git('branch', '--list', 'r').stdout.strip())
+        self.assertEqual(json.loads((self.root / 'runs/r/run.json').read_text())['run_id'], run_id)
+        observed = json.loads(self.sdlc('status', 'r', '--json').stdout)['run']
+        self.assertNotEqual(observed['run_id'], run_id)
+        self.assertIsNone(observed['build_checkout'])
 
     def test_setup_timeout_fails_the_stage(self):
         self.declare(['python3', '-c', 'import time; time.sleep(5)'], timeout=1)
