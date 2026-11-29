@@ -24,7 +24,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 HOME = ROOT
 API_VERSION = 1
-API_CAPABILITIES = ['status-json', 'verify', 'mark', 'log-file', 'pr', 'close', 'label']
+API_CAPABILITIES = ['status-json', 'verify', 'mark', 'log-file', 'pr', 'close', 'label', 'verify-worker-commit']
 WORDS = {
     'verification_status': ('blocked', 'running', 'not-run', 'current', 'stale', 'failed', 'interrupted',
                             'awaiting-attestation', 'invalid'),
@@ -1141,7 +1141,12 @@ def verification_files(path):
     return output / 'verification.json', output / 'test-log.md'
 
 
-def verify(args):
+def verify(args, *, before_check=None):
+    def execute(check, log, env):
+        if before_check:
+            before_check()
+        return run_check(check, log, env)
+
     path = run_path(args.run)
     require_run(path)
     with locked(path / '.writer-lock'):
@@ -1184,7 +1189,7 @@ def verify(args):
                     log.write(f"\n$ {json.dumps(check['argv'])}\n")
                     log.flush()
                     try:
-                        result = run_check(check, log, check_env)
+                        result = execute(check, log, check_env)
                     except (subprocess.TimeoutExpired, OSError) as error:
                         log.write(f'{type(error).__name__}: {error}\n')
                         error.sdlc_hint = log_hint
@@ -1205,7 +1210,7 @@ def verify(args):
                         log.write(f"cwd: {check['cwd']}\nexpect (operator confirms): {item['verify']}\n")
                     log.flush()
                     try:
-                        result = run_check(check, log, check_env)
+                        result = execute(check, log, check_env)
                     except (subprocess.TimeoutExpired, OSError) as error:
                         log.write(f'{type(error).__name__}: {error}\n')
                         raise ValueError(f"{failure}: {item['id']}{log_hint}") from error
@@ -1253,7 +1258,7 @@ def verify(args):
                             log.write(f"\n# {item['id']} at base {base}, with {', '.join(copied)} from the candidate\n")
                             log.flush()
                             try:
-                                result = run_check({**check, 'cwd': str(Path(export) / check['cwd'])}, log, check_env)
+                                result = execute({**check, 'cwd': str(Path(export) / check['cwd'])}, log, check_env)
                             except (subprocess.TimeoutExpired, OSError) as error:
                                 log.write(f'{type(error).__name__}: {error}\n')
                                 raise ValueError(f"{failure}: {item['id']}: it did not exit nonzero at base "
@@ -2951,7 +2956,7 @@ def step_paths(record):
     return report, launcher
 
 
-def step_adapter(record, operation, contract, resolve=False):
+def step_adapter(record, operation, contract, resolve=False, env=None):
     argv = [record['launcher'], 'resolve' if resolve else operation,
             '--model', record['model'], '--report', record['report'], '--contract', str(contract)]
     if resolve:
@@ -2961,7 +2966,7 @@ def step_adapter(record, operation, contract, resolve=False):
     if operation in ('launch', 'resume') and 'max_responses' in record:
         argv += ['--max-responses', str(record['max_responses'])]
     offline = resolve or operation == 'finished'
-    result = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, timeout=15 if offline else 60)
+    result = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, timeout=15 if offline else 60, env=env)
     if result.returncode:
         reason = next((line.strip() for line in reversed(result.stderr.splitlines()) if line.strip()), '')[:300]
         raise ValueError(f'Step adapter {argv[1]} failed (exit {result.returncode}); inspect the adapter/session before retrying.'
@@ -3138,6 +3143,10 @@ def step_facts(path):
                 fact['response_cap_reached'] = True
             if why == 'gone':
                 fact['worker_gone'] = True
+        if record.get('verify_worker_commit') is True:
+            from worker_candidate import view
+            fact['verify_worker_commit'] = True
+            fact['candidate_verification'] = view(sys.modules[__name__], contract, record)
         facts.append(fact)
     return facts
 
@@ -3224,10 +3233,26 @@ def step(args):
     supplied = (args.report, args.model, args.launcher, args.max_responses)
     if args.action != 'prepare' and any(value is not None for value in supplied):
         raise ValueError('Step report, model, launcher and response cap are fixed at prepare; overrides are refused.')
+    if args.verify_worker_commit and args.action != 'prepare':
+        raise ValueError('--verify-worker-commit can only be granted at prepare.')
+    if args.commit is not None and args.action != 'submit':
+        raise ValueError('--commit names the worker candidate submitted by this step.')
+    if args.action in ('submit', 'verify-submitted'):
+        from worker_candidate import submit, reconcile
+        if args.action == 'submit':
+            submit(sys.modules[__name__], contract, args.commit)
+        else:
+            if os.environ.get('TINK_SDLC_STEP_SESSION') == '1':
+                raise ValueError('A build worker cannot run the independent verifier.')
+            reconcile(sys.modules[__name__], contract, meta['run_id'])
+        return
     if args.stopped_by and args.action != 'complete':
         raise ValueError('--stopped-by only completes a stopped step.')
     if args.action == 'show':
         record = read_json(contract)
+        if isinstance(record, dict) and record.get('verify_worker_commit') is True:
+            from worker_candidate import view
+            record['candidate_verification'] = view(sys.modules[__name__], contract, record)
         if isinstance(record, dict) and record.get('state') == 'active':
             record['observed_turn'] = probe_turn(record, contract, cap_stop(record, contract))[1]
         print(json.dumps(record, indent=2))
@@ -3252,6 +3277,13 @@ def step(args):
                       'prepared_ns': time.time_ns(),
                       **({'max_responses': args.max_responses, 'start_head': git('rev-parse', 'HEAD').decode().strip()}
                          if args.max_responses is not None else {})}
+            if args.verify_worker_commit:
+                if not args.max_responses:
+                    raise ValueError('Worker commit verification requires a bounded step.')
+                from worker_candidate import grant
+                ready(path)
+                record.update(verify_worker_commit=True, verification_grant=grant(sys.modules[__name__], path),
+                              candidate_verification={'state': 'waiting'})
             step_paths(record)
             write_json(contract, record)
         else:
@@ -3274,6 +3306,12 @@ def step(args):
                 if record['state'] != 'active':
                     raise ValueError('Only an active step with a known session can be completed.')
                 if args.stopped_by:
+                    if args.stopped_by == 'operator' and record.get('verify_worker_commit'):
+                        # Cancel the future check before the worker exits; the observer cannot mistake Stop for an end.
+                        record['verification_cancelled'] = True
+                        if record['candidate_verification']['state'] in ('waiting', 'submitted', 'running'):
+                            record['candidate_verification'] = {'state': 'cancelled', 'reason': 'Operator stopped the step.'}
+                        write_json(contract, record)
                     print(end_process_group(record, contract))
                     reason = args.stopped_by
                     if (reason == 'operator' and record.get('max_responses')
@@ -3321,13 +3359,23 @@ def step(args):
                 step_paths(record)
                 # A crash or adapter failure must not invite a duplicate session or automatic retry.
                 record['state'] = 'uncertain'
+                environment = None
+                if record.get('verify_worker_commit'):
+                    if record['candidate_verification']['state'] == 'no-candidate':
+                        record['candidate_verification'] = {'state': 'waiting'}
+                    token = os.urandom(32).hex()
+                    record['submission_token_hash'] = digest(token.encode())
+                    environment = dict(os.environ, TINK_SDLC_STEP_CONTRACT=str(contract), TINK_SDLC_STEP_TOKEN=token)
                 write_json(contract, record)
-                reply = step_adapter(record, args.action, contract)
+                reply = step_adapter(record, args.action, contract, env=environment)
                 record.update(state='active', session=reply['session'])
                 record.pop('process_group', None)
                 if type(reply.get('process_group')) is int and reply['process_group'] > 1:
                     record['process_group'] = reply['process_group']
                 write_json(contract, record)
+                if record.get('verify_worker_commit'):
+                    from worker_candidate import observe
+                    observe(sys.modules[__name__], contract)
         print(json.dumps(record, indent=2))
 
 
@@ -3419,12 +3467,15 @@ def main():
     execution = commands.add_parser('step', help='explicit pinned build-step launch, resume and report completion')
     execution.add_argument('run')
     execution.add_argument('name')
-    execution.add_argument('action', choices=['prepare', 'show', 'launch', 'resume', 'complete'])
+    execution.add_argument('action', choices=['prepare', 'show', 'launch', 'resume', 'complete', 'submit', 'verify-submitted'])
     execution.add_argument('--report', metavar='ABSOLUTE_PATH')
     execution.add_argument('--model', metavar='PROVIDER/MODEL')
     execution.add_argument('--launcher', metavar='ABSOLUTE_PATH')
     execution.add_argument('--max-responses', type=int, metavar='N',
                            help='at prepare: the launcher stops the worker once its session holds N responses')
+    execution.add_argument('--verify-worker-commit', action='store_true',
+                           help='at prepare: authorize independent verification of a commit submitted by this worker')
+    execution.add_argument('--commit', help='at submit: the full SHA of the committed worker candidate')
     execution.add_argument('--stopped-by', choices=WORDS['steps[].stopped_by'],
                            help='complete a worker stopped before its turn ended: ends its process group, records what exists')
     lint = commands.add_parser('walk', help='structural walk lint (read-only)')

@@ -272,6 +272,13 @@ def prompt(args, operation, checkout):
                       f'the original proposal intact. Activating the proposed cmd in its cwd matches the '
                       f'confirmed seed; any other command needs the operator\'s stage-3 approval. Activation '
                       f'is not proof: verify must run it green. Mention the activation in your handoff report.')
+    step = Path(args.contract)
+    duty = 'Never run sdlc.py step, stage or decide.'
+    if read_json(step, 'Step contract').get('verify_worker_commit') is True:
+        command = f'python3 _system/scripts/sdlc.py step {run_dir.name} {step.stem} submit --commit "$(git rev-parse HEAD)"'
+        duty = (f'After writing the handoff and before optional edits, submit the candidate from {checkout} with '
+                f'`{command}`. Read its result. After repairing a failed check, commit and submit the new candidate '
+                f'the same way. This is your only allowed sdlc.py step operation. Never run sdlc.py stage or decide.')
     return (f'You are the build agent for this run. Implement the approved run work using '
             f'{named_inputs}; read those approved inputs, stage-3 CONTEXT.md at {context}, the '
             f'step contract at {args.contract}, and checkout instructions first. Write only in '
@@ -286,7 +293,7 @@ def prompt(args, operation, checkout):
             f'{args.report} before making any optional edits. Keep that handoff until a later commit passes '
             f'the required checks. If no candidate has passed before you finish, commit your work in '
             f'{checkout} and name the failing or unrun checks in the report. Verify runs only committed work. '
-            f'Never run sdlc.py step, stage or decide. Do not change the model or thinking level.'
+            f'{duty} Do not change the model or thinking level.'
             f'{reading}{activation}')
 
 

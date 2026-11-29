@@ -226,9 +226,9 @@ python3 _system/scripts/sdlc.py step <run> build complete --stopped-by operator 
 - `launch` and `resume` recheck every definition gate and resolve the exact model offline first. The
   prompt names the approved inputs, `stages/03-build/CONTEXT.md`, the guide sections a build step needs, the
   previous step's state and report, and the report path; quotes the repository's own `AGENTS.md` rules (outside generated blocks, up to 32000 bytes) and asks the report to answer each one the change triggers; limits writes to
-  the checkout and report; asks the worker to commit its first passing candidate and write its
-  checks and remaining human judgment in the report before optional edits; and forbids `sdlc.py step`, `stage` and `decide`. Inside the session
-  `TINK_SDLC_STEP_SESSION=1` makes `step` refuse everything but `show`. Resume keeps the same session.
+  the checkout and report. The worker commits its first passing candidate and records its checks and
+  outstanding human judgment before optional edits. Inside the worker, `TINK_SDLC_STEP_SESSION=1`
+  permits only `step … show` and, with the grant below, `step … submit`. Resume keeps the same session.
 - `complete` needs a nonempty report at the exact path and the adapter's offline confirmation that the
   agent's latest turn ended on the pin. A paused, failed or running agent leaves the step `active`.
   `--stopped-by operator|cap` ends the step's process group and records it `stopped`, never as an ended turn.
@@ -237,6 +237,24 @@ python3 _system/scripts/sdlc.py step <run> build complete --stopped-by operator 
   reconcile it before preparing another step; never hand-edit the contract.
 
 A report is not proof of passing checks, authorship or approval; `verify` and forge gates stay independent.
+
+A bounded `step … prepare` with `--verify-worker-commit` also authorizes independent checks on commits
+submitted by that step. The `verify-worker-commit` capability identifies support. Its admitted worker runs:
+
+```sh
+python3 _system/scripts/sdlc.py step <run> <step> submit --commit "$(git rev-parse HEAD)"
+```
+
+This command waits for the result. A failed check returns to the worker while its original response budget remains.
+A corrected commit can be submitted again. Repeating the same submission returns its recorded result.
+The verifier runs the approved setup and checks in a detached checkout of the full SHA. Its process survives
+the worker reaching its cap and the calling terminal closing. A manual stop cancels pending checks.
+`step … show` and `status … --json` report `candidate_verification` separately from ordinary working-tree Verify.
+A saved cap stop keeps its normal stop evidence and recording action.
+The step records missing submissions, failed checks and pending human judgments. The verifier cannot pass a human check.
+After a host interruption, inspect the step and use `step <run> <step> verify-submitted` to recover an unstarted check.
+An interrupted command is never retried automatically. Check logs and receipts stay in the run’s
+`steps/<step>-candidates/<commit>/` folder.
 
 Bundled adapters (their module comments state what each promises and refuses):
 

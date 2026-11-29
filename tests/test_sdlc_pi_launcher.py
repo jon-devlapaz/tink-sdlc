@@ -177,6 +177,8 @@ class PiLauncherTests(StageBase):
             self.assertIn('As soon as the required machine checks pass, choose the relevant files and commit the candidate.', prompt)
             self.assertIn(f'what still needs human judgment to {self.report} before making any optional edits', prompt)
             self.assertIn(f'If no candidate has passed before you finish, commit your work in {self.root}', prompt)
+            self.assertIn('Never run sdlc.py step, stage or decide.', prompt)
+            self.assertNotIn('submit --commit', prompt)
             # tink-sdlc#168: fresh steps read the whole 55 KB guide before the first edit.
             guide = self.root / '_system/SDLC.md'
             self.assertIn(f'Of {guide}, read only #implementation-and-verification, #pinned-build-steps', prompt)
@@ -187,6 +189,17 @@ class PiLauncherTests(StageBase):
         self.report.with_name('build.md').write_text('TEST handoff')
         self.step('build', 'complete')
         self.assertEqual(self.contract()['state'], 'completed')
+
+    def test_verification_authorized_for_this_step_names_only_its_submission_command(self):
+        self.step('build', 'prepare', '--report', str(self.report.with_name('build.md')), '--model', PIN,
+                  '--launcher', str(self.adapter), '--max-responses', '4', '--verify-worker-commit')
+        self.launch()
+        self.step('build', 'resume')
+        for argv in self.calls():
+            prompt = argv[-1]
+            self.assertIn(f'After writing the handoff and before optional edits, submit the candidate from {self.root}', prompt)
+            self.assertIn('`python3 _system/scripts/sdlc.py step r build submit --commit "$(git rev-parse HEAD)"`', prompt)
+            self.assertIn('your only allowed sdlc.py step operation. Never run sdlc.py stage or decide.', prompt)
 
     def test_a_later_step_is_pointed_at_what_the_previous_step_left(self):
         # tink-sdlc#168: a finish step never opened what the stopped step left.
@@ -746,3 +759,19 @@ class PiLauncherTests(StageBase):
         self.assertEqual(self.contract()['state'], 'uncertain')
         self.step('build', 'launch', ok=False)
         self.assertEqual(len(self.calls()), 1)
+
+    def test_opted_in_worker_cap_records_no_candidate_without_an_external_complete(self):
+        self.step('build', 'prepare', '--report', str(self.report), '--model', PIN,
+                  '--launcher', str(self.adapter), '--max-responses', '3', '--verify-worker-commit')
+        self.step('build', 'launch', env={'FAKE_PI_MORE': '20', 'FAKE_PI_PROOF': '1'})
+        self.wait_for(lambda: self.contract()['candidate_verification']['state'] == 'no-candidate',
+                      'the independent verifier did not record the missing worker submission')
+        source = json.loads(self.sdlc('status', 'r', '--json').stdout)['run']
+        [step] = source['steps']
+        self.assertEqual((step['state'], step['turn']), ('active', 'not-ended'))
+        self.assertIs(step['response_cap_reached'], True)
+        self.assertEqual(step['cap_stop']['cap'], 3)
+        self.assertEqual(step['candidate_verification']['state'], 'no-candidate')
+        self.assertNotIn('receipt', step['candidate_verification'])
+        self.assertEqual(source['verification_status'], 'not-run')
+        self.assertIn('complete --stopped-by cap', source['next_action'])
