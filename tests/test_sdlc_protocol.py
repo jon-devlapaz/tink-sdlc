@@ -64,7 +64,7 @@ class ProtocolTests(unittest.TestCase):
 
     def test_capabilities_are_machine_readable_and_not_the_package_version(self):
         value = self.machine('capabilities')
-        self.assertEqual(set(value['capabilities']), {'status-json', 'verify', 'mark', 'log-file', 'pr', 'close', 'label'})
+        self.assertEqual(set(value['capabilities']), {'status-json', 'verify', 'mark', 'log-file', 'pr', 'close', 'label', 'verify-worker-commit'})
         self.assertEqual(self.machine('status')['runs'], [])
 
     def test_run_ids_distinguish_creations_in_both_status_views(self):
