@@ -30,6 +30,11 @@ if a.action in ('launch','resume'):
     token=os.environ.get('TINK_SDLC_STEP_TOKEN','')
     Path(os.environ['TEST_WORKER_TOKEN']).write_text(token)
     reply['session']='test-candidate-session'
+    if os.environ.get('TEST_EXITED_GROUP'):
+        import subprocess
+        child=subprocess.Popen(['/usr/bin/true'],start_new_session=True)
+        child.wait()
+        reply['process_group']=child.pid
 elif a.action=='finished':
     if os.environ.get('TEST_OBSERVER_PID'):
         Path(os.environ['TEST_OBSERVER_PID']).write_text(str(os.getppid()))
@@ -144,6 +149,14 @@ print(json.dumps(reply))
         resumed = self.commit('good again')
         self.assertIn('Check failed', self.step('submit', '--commit', resumed, env=worker, ok=False).stderr)
         self.assertEqual(self.wait_state('failed')['commit'], resumed)
+
+    def test_worker_exit_during_an_unfinished_turn_cannot_leave_verification_waiting(self):
+        self.env['TEST_EXITED_GROUP'] = '1'
+        self.start()
+        result = self.wait_state('interrupted')
+        self.assertIn('without a confirmed turn', result['reason'])
+        self.assertNotIn('receipt', result)
+        self.assertFalse(self.count.exists())
 
     def test_manual_stop_cancels_and_ungranted_step_never_checks(self):
         self.start()

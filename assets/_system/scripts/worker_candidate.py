@@ -327,16 +327,15 @@ def reconcile(runtime, contract, run_id):
                             except (OSError, ValueError, subprocess.SubprocessError):
                                 answer = {}
                             group = record.get('process_group')
-                            ended = (answer.get('finished') or (answer.get('response_cap_reached')
-                                     and isinstance(group, int) and not runtime.group_alive(group)))
-                            if not answer and isinstance(group, int) and not runtime.group_alive(group):
-                                item.update(state='interrupted', reason='Worker exited without a confirmed turn or cap stop.')
-                                runtime.write_json(contract, record)
-                                return
+                            gone = isinstance(group, int) and not runtime.group_alive(group)
+                            ended = answer.get('finished') or gone
+                            if gone and not answer.get('finished') and not answer.get('response_cap_reached'):
+                                if state == 'waiting' and not runtime.cap_record(record, contract, '.cap-stopping'):
+                                    item.update(state='interrupted', reason='Worker exited without a confirmed turn or cap stop.')
                     if ended:
                         # An ended turn cannot supply a later commit. An explicit Resume issues a fresh credential.
                         record.pop('submission_token_hash', None)
-                        if state == 'waiting':
+                        if item['state'] == 'waiting':
                             item.update(state='no-candidate', reason='The worker ended without submitting a commit.')
                         runtime.write_json(contract, record)
                         return
