@@ -191,9 +191,8 @@ class PiLauncherTests(StageBase):
         self.assertEqual(self.contract()['state'], 'completed')
 
     def test_verification_authorized_for_this_step_names_only_its_submission_command(self):
-        self.prepare()
-        path = self.root / 'runs/r/steps/build.json'
-        path.write_text(json.dumps({**self.contract(), 'verify_worker_commit': True}))
+        self.step('build', 'prepare', '--report', str(self.report.with_name('build.md')), '--model', PIN,
+                  '--launcher', str(self.adapter), '--max-responses', '4', '--verify-worker-commit')
         self.launch()
         self.step('build', 'resume')
         for argv in self.calls():
