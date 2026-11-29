@@ -9,7 +9,7 @@ the admission window, and admits one still thinking once its new prompt is recor
 on the pin; with a response cap, a watcher left after admission ends Pi's process group
 once the session holds that many answers, and resume refuses a session already at its cap;
 the builder prompt states its write and network
-boundaries and names pending provisional seed checks from sdlc status;
+boundaries and names the approved inputs and pending provisional checks from sdlc status;
 finished reads only local files and reports whether the newest turn ended normally
 on the pin and whether a capped session reached its response limit.
 Launch records Pi's session folder beside the step contract; resume and finished read it
@@ -211,17 +211,25 @@ def resolve(args, operation):
 
 def prompt(args, operation, checkout):
     run_dir = Path(args.contract).resolve().parent.parent
-    metadata = read_json(run_dir / 'run.json', 'Run metadata')
-    if metadata.get('profile') == 'light':
+    run = run_status(checkout, run_dir)
+    profile = run['meta']['profile']
+    if profile == 'light' and run['seed_contract'] is not None:
+        definition = run.get('definition')
+        if not definition or not any(g['stage'] == 3 and g['status'] == 'approved' for g in run['gates']):
+            raise Refusal('The confirmed seed and its checks have no current approved definition.')
+        inputs = [checkout / run['seed_contract']['path'], run_dir / 'seed-checks.json']
+        if definition['departures']:
+            inputs.append(run_dir / 'checklist.json')
+    elif profile == 'light':
         inputs = [run_dir / 'brief.md']
-    elif metadata.get('profile') == 'full':
+    elif profile == 'full':
         inputs = [run_dir / '01-plan/output/intent.md', run_dir / '02-design/output/spec.md',
                   run_dir / '03-build/output/plan.md']
     else:
         raise Refusal('Run profile must be light or full.')
     context = checkout / 'stages' / '03-build' / 'CONTEXT.md'
     named_inputs = ', '.join(str(path) for path in inputs)
-    pending = pending_checks(checkout, run_dir)
+    pending = pending_checks(run['checklist'])
     guide = checkout / '_system' / 'SDLC.md'
     sections = ['implementation-and-verification', 'pinned-build-steps'] + (['seed-definition-comparison'] if pending else [])
     reading = (f' Of {guide}, read only ' + ', '.join(f'#{name}' for name in sections)
@@ -288,8 +296,8 @@ def previous_step(contract):
     return max(earlier)[1:] if earlier else None
 
 
-def pending_checks(checkout, run_dir):
-    """Pending provisional seed checks from the versioned status owned by sdlc.py, never the raw records.
+def run_status(checkout, run_dir):
+    """Read the approved definition and checks through the versioned status owned by sdlc.py.
     The adapter is hash-checked alone, so it reads status itself rather than sharing code."""
     try:
         result = subprocess.run(['python3', str(checkout / '_system/scripts/sdlc.py'),
@@ -306,10 +314,15 @@ def pending_checks(checkout, run_dir):
     if (not isinstance(reply, dict) or reply.get('protocol') != 'tink-sdlc'
             or type(reply.get('api_version')) is not int or reply['api_version'] != 1
             or not isinstance(reply.get('run'), dict)
+            or not isinstance(reply['run'].get('meta'), dict) or 'seed_contract' not in reply['run']
             or not isinstance(reply['run'].get('checklist'), list)
             or not all(isinstance(item, dict) for item in reply['run']['checklist'])):
         raise Refusal('sdlc status must return tink-sdlc API version 1 with a run checklist list.')
-    pending = [item for item in reply['run']['checklist'] if item.get('pending') is True]
+    return reply['run']
+
+
+def pending_checks(items):
+    pending = [item for item in items if item.get('pending') is True]
     if any(not all(isinstance(item.get(key), str) and item[key] for key in ('id', 'prerequisite'))
            or ('proposed' in item and not (isinstance(item['proposed'], dict) and all(
                isinstance(item['proposed'].get(key), str) and item['proposed'][key] for key in ('cmd', 'cwd'))))

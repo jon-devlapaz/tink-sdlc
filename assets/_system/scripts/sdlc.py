@@ -3298,6 +3298,11 @@ def step(args):
                     raise ValueError(f'Cannot {args.action} step in state {record["state"]}; inspect the recorded session first.')
                 for n in stages(path):
                     if gate(path, n) != 'approved':
+                        if n == 3 and meta.get('seed_contract'):
+                            seed_check_items(path)  # report a broken binding before admitting the worker
+                            if changes := seed_departures(path):
+                                raise ValueError('Step execution requires current stage 3 definition approval. '
+                                                 'Departures from the confirmed seed: ' + '; '.join(changes))
                         raise ValueError(f'Step execution requires current stage {n} definition approval.')
                 # Resolve afresh on every launch/resume, before admitting a provider-capable operation.
                 step_adapter(record, args.action, contract, resolve=True)
