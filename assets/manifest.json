@@ -21,7 +21,7 @@
     "_system/scripts/pi-durable-launcher": "2477b1ef1e10d540c987cc2dd116aab110028b1370e03c3ca46b4650c5174537",
     "_system/scripts/pi-launcher": "d22cc7b590a3076f4224eede90fea15ae96c1174c12ce69812cf345bf76c222c",
     "_system/scripts/sdlc.py": "61d88bc853918191d1abf65c40bc3f36ae09160bd7d6a7db245be700926a657a",
-    "_system/scripts/worker_candidate.py": "e0ebf965bdd87938cb3c06d829cbc5783a110306daf9d496ab46d11c18e17bac",
+    "_system/scripts/worker_candidate.py": "b1d1c17905266646665ac5135dcd803b06e022f7803413cc4f9cd6cb654dffbb",
     "_system/verification.json": "1308d67c7c43c1a8f5c90cde99a69e217a7fa7c553cece572ecf3228b50fa937",
     "stages/01-plan/CONTEXT.md": "a2bb0ea20740f8d2debf7d7c3b4e09107fa49e50f7b06e86c0383a24a485540c",
     "stages/02-design/CONTEXT.md": "c23139482f386045b6a40d8efd3211e3a558393a2cfd21d4b3beb8f519182f94",
