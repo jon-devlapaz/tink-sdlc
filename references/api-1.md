@@ -45,6 +45,13 @@ shows from the main checkout. The run then adds `checkout` (that path), `next_ac
 
 `status <run> --json` returns `run`:
 
+- `build_checkout`: `{"run_id": "<UUID>", "path": "<canonical absolute path>"}` when stage 3
+  opened a separate build worktree for this run. Read it from the intake, build, or another
+  linked checkout. The field is null without a matching receipt for the current worktree,
+  branch and run. Older runtimes omit the field. A preview, an in-place stage (`--here`),
+  a failed stage and builds opened before this field existed create no receipt.
+  Git keeps the receipt with its local worktree metadata. Moving, removing or cloning
+  the worktree does not carry proof to another path.
 - `slug`, `run_id`, `meta` (`profile`, `kind`), and `gates` (`stage`, `status`, `blocked`).
   Gate states are `approved`, `pending`, `stale`, or `changes-requested`. Optional
   `attribution: agent-recorded` discloses an invalid human receipt and `attribution: relayed`

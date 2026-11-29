@@ -1532,6 +1532,33 @@ def build_checkout(run):
     return None
 
 
+def stage3_receipt(checkout, run):
+    """Git owns one private directory per linked worktree. Its receipt goes away with that worktree."""
+    state = run_git(checkout, 'rev-parse', '--absolute-git-dir', '--path-format=absolute',
+                    '--git-common-dir', '--symbolic-full-name', 'HEAD')
+    fields = state.stdout.splitlines()
+    if (state.returncode or len(fields) != 3 or fields[0] == fields[1]
+            or fields[2] != f'refs/heads/{run}'):
+        return None
+    return Path(fields[0]) / f'tink-sdlc-stage3-{run}.json'
+
+
+def proven_build_checkout(run, run_id):
+    """Only the current run in the separate checkout that completed stage 3 can report its location."""
+    receipt = stage3_receipt(ROOT, run)
+    if receipt is None:
+        return None
+    location = {'run_id': run_id, 'path': str(ROOT)}
+    expected = encoded(location)
+    try:
+        with open(receipt, 'rb', opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+            if stat.S_ISREG(os.fstat(stream.fileno()).st_mode) and stream.read(len(expected) + 1) == expected:
+                return location
+    except OSError:
+        pass
+    return None
+
+
 @contextlib.contextmanager
 def reading_build_checkout(run):
     """Reads `run` from its build checkout, where its evidence lives, with this checkout's own code; never runs code from there."""
@@ -1948,6 +1975,7 @@ def checkout_run_view(slug):
     for file in evidence:
         regular_evidence(file)
     view = status_state(path)
+    view['build_checkout'] = proven_build_checkout(slug, view['run_id'])
     artifacts = {'brief': names['brief']} if view['meta']['profile'] == 'light' else {k: v for k, v in names.items() if k != 'brief'}
     view['artifacts'] = {key: (path / name).read_text() for key, name in artifacts.items() if (path / name).exists()}
     decisions = []
@@ -2700,7 +2728,7 @@ def review_round(run):
 def stage(args):
     run, n = args.run, args.n
     path = run_path(run)
-    require_run(path)
+    run_id = require_run(path)['run_id']
     if n == 4:
         raise ValueError('stage 4 runs inside the stage-3 session (see stages/04-test/CONTEXT.md)')
     if n not in STAGE_DIRS:
@@ -2875,8 +2903,16 @@ def stage(args):
         print('Checkout: none yet (--check creates nothing; the real run creates the worktree above)')
         print('Launch prompt (start a NEW session in that checkout):')
     else:
+        receipt = None
+        if n == 3 and make_worktree:
+            checkout = target.resolve(strict=True)
+            receipt = stage3_receipt(checkout, run)
+            if checkout == ROOT or receipt is None or require_run(checkout / 'runs' / run)['run_id'] != run_id:
+                raise ValueError("The build checkout or its run changed during stage 3. Inspect both checkouts.")
         if pending and not detached:
             moved(ROOT / 'runs' / run, target / 'runs' / run)
+        if receipt is not None:
+            write_bytes(receipt, encoded({'run_id': run_id, 'path': str(checkout)}))
         print(f'Checkout: {target}')
         print('Launch prompt (start a NEW session there):')
     print(prompt)
