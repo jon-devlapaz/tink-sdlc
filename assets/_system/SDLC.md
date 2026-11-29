@@ -250,6 +250,7 @@ A corrected commit can be submitted again. Repeating the same submission returns
 The verifier runs the approved setup and checks in a detached checkout of the full SHA. Its process survives
 the worker reaching its cap and the calling terminal closing. A manual stop cancels pending checks.
 `step … show` and `status … --json` report `candidate_verification` separately from ordinary working-tree Verify.
+A saved cap stop keeps its normal stop evidence and recording action.
 The step records missing submissions, failed checks and pending human judgments. The verifier cannot pass a human check.
 After a host interruption, inspect the step and use `step <run> <step> verify-submitted` to recover an unstarted check.
 An interrupted command is never retried automatically. Check logs and receipts stay in the run’s

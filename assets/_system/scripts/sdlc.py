@@ -3361,6 +3361,8 @@ def step(args):
                 record['state'] = 'uncertain'
                 environment = None
                 if record.get('verify_worker_commit'):
+                    if record['candidate_verification']['state'] == 'no-candidate':
+                        record['candidate_verification'] = {'state': 'waiting'}
                     token = os.urandom(32).hex()
                     record['submission_token_hash'] = digest(token.encode())
                     environment = dict(os.environ, TINK_SDLC_STEP_CONTRACT=str(contract), TINK_SDLC_STEP_TOKEN=token)

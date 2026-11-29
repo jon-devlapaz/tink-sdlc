@@ -133,6 +133,8 @@ def submit(runtime, contract, head):
         if grant(runtime, run) != record['verification_grant']:
             raise ValueError('The approved checks or project policy changed after verification was authorized.')
         if item.get('commit') != head:
+            if runtime.cap_stop(record, contract) or runtime.cap_record(record, contract, '.cap-stopping'):
+                raise ValueError('The response cap stopped this worker before it submitted this commit.')
             if item['state'] in ('running', 'submitted'):
                 raise ValueError('Wait for the previous submitted candidate to finish checking.')
             if (outputs(contract, head) / 'verification.json').exists():
@@ -187,58 +189,96 @@ def verify(runtime, contract, item):
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='sdlc-worker-verify-') as parent:
         checkout = Path(parent).resolve() / 'source'
-        runtime.git('worktree', 'add', '--detach', str(checkout), head)
+        # Share immutable Git objects, never the worker's index, worktree registry or policy ref.
+        base = runtime.policy_base()
+        runtime.git('clone', '--local', '--shared', '--no-checkout', '--no-tags', '--', str(root), str(checkout))
+        ref = 'refs/heads/sdlc-verification-base'
+        for operation in (('update-ref', ref, base), ('config', '--local', 'sdlc.policyBaseRef', ref),
+                          ('checkout', '--detach', head)):
+            result = runtime.run_git(checkout, *operation)
+            if result.returncode:
+                raise ValueError('Could not prepare the isolated Git checkout: ' + runtime.git_line(result))
+        if (checkout / 'runs').resolve() != checkout / 'runs':
+            raise ValueError('The candidate has an invalid run-evidence folder.')
+        copied = checkout / run.relative_to(root)
+        if copied.resolve() != copied:
+            raise ValueError('The candidate run folder is not a physical folder.')
+        # A candidate commit cannot supply its own grant, decisions, marks or receipt.
+        if copied.exists():
+            shutil.rmtree(copied)
+        def ignored(path, files):
+            if Path(path) == run:
+                return {'steps', '.writer-lock'} & set(files)
+            if Path(path) == run / '04-test' / 'output':
+                return {'verification.json', 'test-log.md'} & set(files)
+            return set()
+        with runtime.locked(run / '.writer-lock'):
+            if definition(runtime, run) != item['definitions']:
+                raise ValueError('The authorized definitions changed before verification.')
+            shutil.copytree(run, copied, symlinks=True, ignore=ignored)
+        if any(p.is_symlink() for p in copied.rglob('*')):
+            raise ValueError('The verification run records must not include symlinks.')
+        # This supervisor is a separate single-threaded process; ordinary Verify is unchanged.
+        runtime.ROOT = checkout
         try:
-            if (checkout / 'runs').resolve() != checkout / 'runs':
-                raise ValueError('The candidate has an invalid run-evidence folder.')
-            copied = checkout / run.relative_to(root)
-            if copied.resolve() != copied:
-                raise ValueError('The candidate run folder is not a physical folder.')
-            # A candidate commit cannot supply its own grant, decisions, marks or receipt.
-            if copied.exists():
-                shutil.rmtree(copied)
-            def ignored(path, files):
-                if Path(path) == run:
-                    return {'steps', '.writer-lock'} & set(files)
-                if Path(path) == run / '04-test' / 'output':
-                    return {'verification.json', 'test-log.md'} & set(files)
-                return set()
-            with runtime.locked(run / '.writer-lock'):
-                if definition(runtime, run) != item['definitions']:
-                    raise ValueError('The authorized definitions changed before verification.')
-                shutil.copytree(run, copied, symlinks=True, ignore=ignored)
-            if any(p.is_symlink() for p in copied.rglob('*')):
-                raise ValueError('The verification run records must not include symlinks.')
-            # This supervisor is a separate single-threaded process; ordinary Verify is unchanged.
-            runtime.ROOT = checkout
-            try:
-                if grant(runtime, copied) != approved or definition(runtime, copied) != item['definitions']:
-                    raise ValueError('The committed candidate does not match the approved verification definitions and policy.')
-                policy, _ = runtime.checked_policy()
-                permitted()
-                setup = runtime.checkout_setup(policy)
-                if setup and (error := runtime.run_setup(setup, checkout)):
+            if grant(runtime, copied) != approved or definition(runtime, copied) != item['definitions']:
+                raise ValueError('The committed candidate does not match the approved verification definitions and policy.')
+            policy, _ = runtime.checked_policy()
+            permitted()
+            setup = runtime.checkout_setup(policy)
+            if setup:
+                if error := runtime.run_setup(setup, checkout):
                     raise ValueError(error)
-                if definition(runtime, copied) != item['definitions']:
-                    raise ValueError('The committed checkout does not have the approved stage definitions.')
-                receipt_path, log_path = runtime.verification_files(copied)
-                try:
-                    runtime.verify(SimpleNamespace(run=run.name), before_check=permitted)
-                except ValueError as error:
-                    receipt = runtime.read_json(receipt_path) if receipt_path.is_file() else {}
-                    if not (receipt.get('result') == 'awaiting-attestation' and receipt.get('error') == str(error)):
-                        raise
-                finally:
-                    if log_path.is_file():
-                        runtime.write_bytes(directory / 'test-log.md', runtime.regular_evidence(log_path).read_bytes())
-                    if receipt_path.is_file():
-                        runtime.write_bytes(directory / 'verification.json', runtime.regular_evidence(receipt_path).read_bytes())
+                changed = runtime.candidate_dirty(run.name)
+                if changed or runtime.git('rev-parse', 'HEAD').decode().strip() != head:
+                    raise ValueError('The approved setup changed the submitted project source: ' + ', '.join(changed or ['HEAD']))
+            if definition(runtime, copied) != item['definitions']:
+                raise ValueError('The committed checkout does not have the approved stage definitions.')
+            receipt_path, log_path = runtime.verification_files(copied)
+            try:
+                runtime.verify(SimpleNamespace(run=run.name), before_check=permitted)
+            except ValueError as error:
+                receipt = runtime.read_json(receipt_path) if receipt_path.is_file() else {}
+                if not (receipt.get('result') == 'awaiting-attestation' and receipt.get('error') == str(error)):
+                    raise
             finally:
-                runtime.ROOT = root
+                if log_path.is_file():
+                    runtime.write_bytes(directory / 'test-log.md', runtime.regular_evidence(log_path).read_bytes())
+                if receipt_path.is_file():
+                    runtime.write_bytes(directory / 'verification.json', runtime.regular_evidence(receipt_path).read_bytes())
         finally:
-            removed = runtime.run_git(root, 'worktree', 'remove', '--force', str(checkout))
-            if removed.returncode:
-                raise ValueError('The temporary verification checkout could not be removed: ' + runtime.git_line(removed))
+            runtime.ROOT = root
+
+
+def publish(runtime, contract, record, receipt, error):
+    run = contract.parent.parent
+    active = record['candidate_verification']
+    directory = outputs(contract, active['commit'])
+    file = directory / 'verification.json'
+    try:
+        same_inputs = definition(runtime, run) == active['definitions']
+    except (OSError, ValueError, TypeError) as problem:
+        same_inputs = False
+        error = str(problem)
+    log = directory / 'test-log.md'
+    if receipt.get('result') in PROOF and (not log.is_file() or
+            runtime.digest(runtime.regular_evidence(log).read_bytes()) != receipt.get('log')):
+        error = 'The completed check has no matching log.'
+    if (receipt.get('result') in PROOF and receipt.get('candidate', {}).get('head') == active['commit']
+            and not error
+            and same_inputs):
+        active.update(state=receipt['result'])
+    else:
+        error = error or receipt.get('error') or 'Checks did not prove the submitted commit with current inputs.'
+        receipt.update(result='failed', error=error, checked_commit=active['commit'])
+        log = directory / 'test-log.md'
+        if not log.is_file():
+            runtime.write_bytes(log, (error + '\n').encode())
+        receipt['log'] = runtime.digest(runtime.regular_evidence(log).read_bytes())
+        runtime.write_json(file, receipt)
+        active.update(state='failed', reason=error)
+    active['receipt_digest'] = runtime.digest(runtime.encoded(receipt))
+    runtime.write_json(contract, record)
 
 
 def reconcile(runtime, contract, run_id):
@@ -257,13 +297,20 @@ def reconcile(runtime, contract, run_id):
                 record = bound(runtime, contract, run_id)
                 item = record['candidate_verification']
                 state = item['state']
+                if record['state'] not in ('active', 'completed', 'stopped'):
+                    raise ValueError('Verification recovery needs a step with a confirmed worker admission.')
                 if state == 'cancelled' or record.get('verification_cancelled'):
                     return
                 if runtime.newest_step(run) != contract.stem:
                     return
                 if state == 'running':
-                    item.update(state='interrupted', reason='Verification was interrupted; no check was run again.')
-                    runtime.write_json(contract, record)
+                    saved = outputs(contract, item['commit']) / 'verification.json'
+                    receipt = runtime.read_json(runtime.regular_evidence(saved)) if saved.is_file() else {}
+                    if receipt.get('result') in (*PROOF, 'failed'):
+                        publish(runtime, contract, record, receipt, '')
+                    else:
+                        item.update(state='interrupted', reason='Verification was interrupted; no check was run again.')
+                        runtime.write_json(contract, record)
                     return
                 if state == 'submitted':
                     item['state'] = 'running'
@@ -287,9 +334,11 @@ def reconcile(runtime, contract, run_id):
                                 runtime.write_json(contract, record)
                                 return
                     if ended:
+                        # An ended turn cannot supply a later commit. An explicit Resume issues a fresh credential.
+                        record.pop('submission_token_hash', None)
                         if state == 'waiting':
                             item.update(state='no-candidate', reason='The worker ended without submitting a commit.')
-                            runtime.write_json(contract, record)
+                        runtime.write_json(contract, record)
                         return
             if state != 'submitted':
                 time.sleep(1)
@@ -307,23 +356,4 @@ def reconcile(runtime, contract, run_id):
                     return
                 file = directory / 'verification.json'
                 receipt = runtime.read_json(runtime.regular_evidence(file)) if file.is_file() else {}
-                try:
-                    same_inputs = definition(runtime, run) == item['definitions']
-                except (OSError, ValueError, TypeError) as problem:
-                    same_inputs = False
-                    error = str(problem)
-                if (receipt.get('result') in PROOF and receipt.get('candidate', {}).get('head') == item['commit']
-                        and not error
-                        and same_inputs):
-                    active.update(state=receipt['result'])
-                else:
-                    error = error or receipt.get('error') or 'Checks did not prove the submitted commit with current inputs.'
-                    receipt.update(result='failed', error=error, checked_commit=item['commit'])
-                    log = directory / 'test-log.md'
-                    if not log.is_file():
-                        runtime.write_bytes(log, (error + '\n').encode())
-                    receipt['log'] = runtime.digest(runtime.regular_evidence(log).read_bytes())
-                    runtime.write_json(file, receipt)
-                    active.update(state='failed', reason=error)
-                active['receipt_digest'] = runtime.digest(runtime.encoded(receipt))
-                runtime.write_json(contract, record)
+                publish(runtime, contract, record, receipt, error)

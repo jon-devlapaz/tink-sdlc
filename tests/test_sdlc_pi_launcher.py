@@ -760,3 +760,19 @@ class PiLauncherTests(StageBase):
         self.assertEqual(self.contract()['state'], 'uncertain')
         self.step('build', 'launch', ok=False)
         self.assertEqual(len(self.calls()), 1)
+
+    def test_opted_in_worker_cap_records_no_candidate_without_an_external_complete(self):
+        self.step('build', 'prepare', '--report', str(self.report), '--model', PIN,
+                  '--launcher', str(self.adapter), '--max-responses', '3', '--verify-worker-commit')
+        self.step('build', 'launch', env={'FAKE_PI_MORE': '20', 'FAKE_PI_PROOF': '1'})
+        self.wait_for(lambda: self.contract()['candidate_verification']['state'] == 'no-candidate',
+                      'the independent verifier did not record the missing worker submission')
+        source = json.loads(self.sdlc('status', 'r', '--json').stdout)['run']
+        [step] = source['steps']
+        self.assertEqual((step['state'], step['turn']), ('active', 'not-ended'))
+        self.assertIs(step['response_cap_reached'], True)
+        self.assertEqual(step['cap_stop']['cap'], 3)
+        self.assertEqual(step['candidate_verification']['state'], 'no-candidate')
+        self.assertNotIn('receipt', step['candidate_verification'])
+        self.assertEqual(source['verification_status'], 'not-run')
+        self.assertIn('complete --stopped-by cap', source['next_action'])
