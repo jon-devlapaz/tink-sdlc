@@ -121,6 +121,14 @@ shows from the main checkout. The run then adds `checkout` (that path), `next_ac
   record the cap stop in `next_action` before a checkpoint exists.
   An uncertain step adds `owed`: true while it is the newest step and so still owes reconciliation. An active step's turn, or else the newest step when it is uncertain, sets `next_action` (after gates and locks), so a run that nothing is building
   is never mistaken for running work, and one that may be is never mistaken for idle. Older runtimes omit the field: absence means unknown.
+- The `verify-worker-commit` capability enables independent verification at worker submission.
+  An opted-in step reports `verify_worker_commit: true` and `candidate_verification.state`.
+  The states are `waiting`, `submitted`, `running`, `passed`, `awaiting-attestation`, `failed`,
+  `interrupted`, `no-candidate` and `cancelled`. A submitted result names its `commit` and
+  build `checkout`. A finished check supplies its own `receipt` and a checkout-relative `log`
+  when available. A failure can include a `reason`. The run's ordinary verification receipt
+  is separate. Only a matching step receipt proves the submitted commit. Reading the result
+  starts no work and records no human judgment.
 - `log`: `path` (checkout-relative, regular UTF-8 file), `text` (last 256 KiB,
   decoded with replacement), and `truncated`. The advertised path stays fixed
   for that verification invocation; the runtime may truncate/rewrite it on start.
