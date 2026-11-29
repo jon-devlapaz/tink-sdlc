@@ -17,6 +17,7 @@ import unittest
 from pathlib import Path
 
 from test_sdlc_stage import StageBase, ROOT
+from tinkery_fixture import TINKERY, confirmed
 
 PIN = 'stub/build:low'
 STUB = ROOT / 'tests/fixtures/pi-durable/stub-models.mjs'
@@ -104,6 +105,34 @@ class PiDurableLauncherTests(StageBase):
         except PermissionError:  # macOS answers this for a group whose members are not yet reaped
             return False
         return False
+
+    def test_seed_bound_launch_refuses_changed_checks_then_submits_the_confirmed_assignment(self):
+        run = self.root / 'runs/r'
+        (run / 'brief.md').write_text('')
+        (run / 'checklist.json').write_text('{"schema":1,"items":[]}')
+        seed = confirmed(self.base / 'TEST-sessions')
+        self.stage('r', 1, '--seed-contract', str(seed), '--tinkery', str(TINKERY))
+        checks = run / 'seed-checks.json'
+        original = checks.read_bytes()
+        value = json.loads(original)
+        value['items'][0]['statement'] = 'A different TEST judgment'
+        checks.write_text(json.dumps(value))
+        self.stub({'text': 'TEST finished.'})
+        self.prepare(cap=4)
+        self.assertIn('Departures from the confirmed seed', self.step('launch', ok=False).stderr)
+        self.assertEqual(self.requests(), [])
+        self.assertEqual(self.contract()['state'], 'prepared')
+        checks.write_bytes(original)
+        self.step('launch')
+        self.wait(lambda: self.requests(), 'the first stub request')
+        directory = Path((run / 'steps/build.session-dir').read_text())
+        [session] = directory.glob('*.jsonl')
+        rows = [json.loads(line) for line in session.read_text().splitlines()]
+        [first_input] = [row['message'] for row in rows if row.get('message', {}).get('role') == 'user']
+        content = str(first_input['content'])
+        self.assertIn(str(run / 'seed-contract.md'), content)
+        self.assertIn(str(checks), content)
+        self.assertNotIn(str(run / 'brief.md'), content)
 
     def test_a_worker_killed_during_a_shell_command_resumes_its_same_submission_without_rerunning_it(self):
         shell = self.base / 'TEST-shell.pid'

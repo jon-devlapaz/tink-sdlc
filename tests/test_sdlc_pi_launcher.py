@@ -229,6 +229,25 @@ class PiLauncherTests(StageBase):
         self.step('build', 'resume')
         self.assertNotIn('Repository rules', self.calls()[-1][-1])
 
+    def test_seed_bound_launch_refuses_a_changed_seed_then_names_its_verified_inputs(self):
+        run = self.root / 'runs/r'
+        (run / 'brief.md').write_text('A conflicting TEST assignment.')
+        (run / 'checklist.json').write_text('{"schema":1,"items":[]}')
+        original = confirmed(self.base / 'TEST-sessions')
+        self.stage('r', 1, '--seed-contract', str(original), '--tinkery', str(TINKERY))
+        self.prepare()
+        seed = run / 'seed-contract.md'
+        seed.write_text('An unconfirmed assignment.')
+        self.assertIn('bound seed changed', self.step('build', 'launch', ok=False).stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.contract()['state'], 'prepared')
+        seed.write_bytes(original.read_bytes())
+        self.launch()
+        prompt = self.calls()[0][-1]
+        self.assertIn(str(seed), prompt)
+        self.assertIn(str(run / 'seed-checks.json'), prompt)
+        self.assertNotIn(str(run / 'brief.md'), prompt)
+
     def test_pending_provisional_checks_and_proposals_are_named_on_launch_and_resume(self):
         records = [command(), provisional(), provisional('false'), {**DEFAULT[0], 'how_to_judge': 'Inspect'}]
         seed = confirmed(self.base / 'TEST-sessions', records)
@@ -248,6 +267,7 @@ class PiLauncherTests(StageBase):
             self.assertNotIn('seed-4', prompt)
             self.assertIn(str(self.root / '_system/SDLC.md') + '#seed-definition-comparison', prompt)
             self.assertIn(str(target), prompt)
+            self.assertIn(str(self.root / 'runs/r/checklist.json'), prompt)
             for instruction in ('Once the prerequisite exists', 'keep the original proposal intact',
                                 'Activating the proposed cmd in its cwd matches the confirmed seed',
                                 "operator's stage-3 approval", 'not proof', 'handoff report'):

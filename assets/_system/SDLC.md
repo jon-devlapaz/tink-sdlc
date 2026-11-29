@@ -203,7 +203,9 @@ proposals grant no implementation authority.
 ## Pinned build steps
 
 `stage` prepares a checkout and prints a prompt; it never starts an agent. For an explicitly
-authorized build agent, open stage 3, then, from that checkout, take these deliberate steps one at a time:
+authorized build agent, open stage 3. A seed-bound light run gives the Pi worker the run’s confirmed
+`seed-contract.md` and its `seed-checks.json`. If the approved definition includes departures, the
+worker also gets `checklist.json`. From the build checkout, take these steps one at a time:
 
 ```sh
 python3 _system/scripts/sdlc.py step <run> build prepare \
