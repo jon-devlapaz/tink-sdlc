@@ -1,5 +1,5 @@
 {
-  "version": "1.79.2",
+  "version": "1.79.3",
   "files": {
     ".tink/skillsets/build-skillset.json": "8e4b6397b31e9d830a7baa6d887891505d1b3354a3482ef2c9a876dbdb291445",
     ".tink/skillsets/deployment-skillset.json": "9a89b7593f86f593afe3d81878d97b14ee0143d734eeb4fd0adca6ef8f7a6732",
@@ -20,7 +20,7 @@
     "_system/scripts/pi-durable/worker.mjs": "b189ecd59564f94c11ac07b943aef582edf8c7b2a4554b4aa4c4449c165fe862",
     "_system/scripts/pi-durable-launcher": "7a0f8df0b34459636ae89ebb73bde07347d6329497c4fab8f025da724ede40b4",
     "_system/scripts/pi-launcher": "91cbd765d4421d00dc2d72368fe1eea1bade547575773a16436778e0cf5aae70",
-    "_system/scripts/sdlc.py": "3d9bdcd8f1768aa8531a1166662071bc35a9413c329ded88275ce81ca5a9acf0",
+    "_system/scripts/sdlc.py": "dc690abea9518964d0bb1ea3c7995c85a0759965d4fb92bb345e9b059ebb45aa",
     "_system/verification.json": "1308d67c7c43c1a8f5c90cde99a69e217a7fa7c553cece572ecf3228b50fa937",
     "stages/01-plan/CONTEXT.md": "a2bb0ea20740f8d2debf7d7c3b4e09107fa49e50f7b06e86c0383a24a485540c",
     "stages/02-design/CONTEXT.md": "c23139482f386045b6a40d8efd3211e3a558393a2cfd21d4b3beb8f519182f94",
