@@ -20,6 +20,7 @@ It is not a Herdr adapter and does not use pi-herdr routing or Pi session restor
 """
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import shutil
@@ -34,6 +35,8 @@ from pathlib import Path
 PROTOCOL = 'tink-sdlc-launcher'
 # The Pi executable; TINK_SDLC_PI replaces it (tests point it at a fake Pi).
 PI_COMMAND = 'pi'
+BUDGET_EXTENSION = Path(__file__).resolve().parent / 'pi-durable/response-budget.mjs'
+BUDGET_SHA256 = '95dbd2cd80f6bcfb7dba72bc9ccd7ab6c661069746477a3d7f5fc6437fe962fa'
 THINKING = ('off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max')
 # Admission must finish inside sdlc.py's 60-second adapter timeout; TINK_SDLC_PI_ADMISSION
 # may only shorten it (tests use a short window).
@@ -201,6 +204,9 @@ def resolve(args, operation):
     path = retained_session(args, provider, model_id) if operation == 'resume' else None
     if args.max_responses is not None and args.max_responses < 1:
         raise Refusal('A response cap must be at least 1.')
+    if args.max_responses and (not BUDGET_EXTENSION.is_file()
+                               or hashlib.sha256(BUDGET_EXTENSION.read_bytes()).hexdigest() != BUDGET_SHA256):
+        raise Refusal('The pinned response-budget extension is missing or changed.')
     if path and args.max_responses and responses(entries(path)) >= args.max_responses:
         raise Refusal(f'The session already holds its cap of {args.max_responses} responses; resume refused. '
                       'Finish the step with complete --stopped-by cap.')
@@ -275,8 +281,11 @@ def prompt(args, operation, checkout):
             f'report instead of building around it. '
             f'Send no requests to production or live endpoints unless the approved inputs allow them; '
             f'stop any local server or background process you start before ending your turn. '
-            f'Commit your work in {checkout} before ending your turn, even when a check still fails, '
-            f'and name any failure in the report: verify runs only committed work. '
+            f'As soon as the required machine checks pass, choose the relevant files and commit the candidate. '
+            f'Write its commit ID, the checks and their results, and what still needs human judgment to '
+            f'{args.report} before making any optional edits. Keep that handoff until a later commit passes '
+            f'the required checks. If no candidate has passed before you finish, commit your work in '
+            f'{checkout} and name the failing or unrun checks in the report. Verify runs only committed work. '
             f'Never run sdlc.py step, stage or decide. Do not change the model or thinking level.'
             f'{reading}{activation}')
 
@@ -387,7 +396,8 @@ def last_shell_result(path):
 def save_cap_stop(contract, session, observed):
     """Record bounded evidence beside the step without changing its state or candidate."""
     checkpoint = Path(contract).with_suffix('.cap-stop')
-    record = {**observed, 'changed_files': None, 'omitted_files': 0, 'shell': None}
+    record = {**observed, 'changed_files': None, 'omitted_files': 0, 'shell': None,
+              'unfinished_files': None, 'omitted_unfinished_files': 0}
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
         record['shell'] = last_shell_result(session)
     with contextlib.suppress(OSError, subprocess.SubprocessError):
@@ -396,7 +406,9 @@ def save_cap_stop(contract, session, observed):
         output = subprocess.check_output(
             ['git', '--no-optional-locks', 'status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all',
              *selection], timeout=3, stderr=subprocess.DEVNULL)
-        paths = [path[3:] for path in output.decode(errors='replace').split('\0')[:-1]]
+        paths = sorted({path[3:] for path in output.decode(errors='replace').split('\0')[:-1]})
+        record['unfinished_files'] = [display_excerpt(path, 180) for path in paths[:12]]
+        record['omitted_unfinished_files'] = max(0, len(paths) - 12)
         if isinstance(start, str) and start.isalnum() and len(start) in (40, 64):
             committed = subprocess.check_output(
                 ['git', '--no-optional-locks', 'diff', '--name-only', '--no-renames', '-z',
@@ -501,11 +513,14 @@ def admit(args, operation):
         session_id = args.session
         target = ['--session', str(retained)]
         before = len(entries(retained))
-    argv = [pi_command(), '--mode', 'json', '--session-dir', str(directory), *target,
+    extension = ['--extension', str(BUDGET_EXTENSION)] if args.max_responses else []
+    argv = [pi_command(), *extension, '--mode', 'json', '--session-dir', str(directory), *target,
             '--model', pin, '--thinking', thinking, '--', prompt(args, operation, checkout)]
     log = Path(args.contract).with_name(f'{Path(args.contract).stem}.{operation}-{int(time.time())}.pi.log')
     child_env = os.environ.copy()
     child_env['TINK_SDLC_STEP_SESSION'] = '1'
+    if args.max_responses:
+        child_env['TINK_SDLC_STEP_RESPONSE_CAP'] = str(args.max_responses)
     with log.open('ab') as output:
         process = subprocess.Popen(argv, cwd=checkout, env=child_env, stdin=subprocess.DEVNULL, stdout=output,
                                    stderr=output, start_new_session=True)

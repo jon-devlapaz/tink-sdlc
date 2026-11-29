@@ -4,7 +4,7 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { createAssistantMessageEventStream, createModels, createProvider } from '@earendil-works/pi-ai';
 
-export function models() {
+function offlineProvider() {
   const model = {
     id: 'build', name: 'TEST offline build', provider: 'stub', api: 'openai-completions', baseUrl: 'http://127.0.0.1:1',
     input: ['text'], reasoning: true, contextWindow: 65536, maxTokens: 1024,
@@ -17,7 +17,9 @@ export function models() {
     const step = script[used] ?? { text: 'TEST script exhausted.' };
     const interrupted = input.messages.some((m) => m.role === 'toolResult' && m.isError
       && m.content.some((b) => b.type === 'text' && /interrupt/i.test(b.text)));
-    appendFileSync(ledger, JSON.stringify({ request: used + 1, pid: process.pid, interrupted }) + '\n');
+    const budget = input.messages.findLast((m) => m.role === 'system' && typeof m.content === 'string'
+      && m.content.includes('Build response budget:'))?.content;
+    appendFileSync(ledger, JSON.stringify({ request: used + 1, pid: process.pid, interrupted, budget }) + '\n');
     const call = step.bash !== undefined;
     const message = {
       role: 'assistant', api: model.api, provider: model.provider, model: model.id,
@@ -32,8 +34,14 @@ export function models() {
     events.end(message);
     return events;
   };
+  return createProvider({ id: model.provider, models: [model], api: { stream, streamSimple: stream },
+    auth: { apiKey: { name: 'TEST placeholder', resolve: async () => ({ auth: { apiKey: 'TEST-offline' } }) } } });
+}
+
+export default function register(pi) { pi.registerProvider(offlineProvider()); }
+
+export function models() {
   const registry = createModels();
-  registry.setProvider(createProvider({ id: model.provider, models: [model], api: { stream, streamSimple: stream },
-    auth: { apiKey: { name: 'TEST placeholder', resolve: async () => ({ auth: { apiKey: 'TEST-offline' } }) } } }));
+  registry.setProvider(offlineProvider());
   return registry;
 }

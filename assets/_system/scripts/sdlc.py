@@ -1935,6 +1935,11 @@ def status_text(view):
             files = stop['changed_files']
             lines.append('Changed files at stop: ' + ('unavailable' if files is None else ', '.join(files) or 'none')
                          + (f" (+{stop['omitted_files']} more)" if stop['omitted_files'] else ''))
+            if 'unfinished_files' in stop:
+                paths = stop['unfinished_files']
+                omitted = stop['omitted_unfinished_files']
+                lines.append('Uncommitted at stop: ' + ('unavailable' if paths is None else ', '.join(paths) or 'none')
+                             + (f' (+{omitted} more)' if omitted else ''))
             if result := stop['shell']:
                 outcome = 'error' if result['error'] else 'no error reported'
                 lines.append(f"Last shell result ({outcome}, not Verify): {result['command']}: {result['output']}")
@@ -3084,20 +3089,27 @@ def cap_stop(record, contract):
     value = cap_record(record, contract, '.cap-stop')
     if not value or not {'changed_files', 'omitted_files', 'shell'} <= value.keys():
         return None
-    files, omitted, shell = value['changed_files'], value['omitted_files'], value['shell']
+    shell = value['shell']
     def display(text, limit):
         return isinstance(text, str) and len(text) <= limit and (not text or text.isprintable())
-    if files is not None and (not isinstance(files, list) or len(files) > 12
-                              or not all(display(pathname, 180) for pathname in files)):
-        return None
-    if type(omitted) is not int or not 0 <= omitted <= 2**32 - 1:
-        return None
+    fields = [('changed_files', 'omitted_files')]
+    if 'unfinished_files' in value or 'omitted_unfinished_files' in value:
+        fields.append(('unfinished_files', 'omitted_unfinished_files'))
+    result = {'cap': record['max_responses']}
+    for names, count in fields:
+        files, omitted = value.get(names), value.get(count)
+        if names not in value or (files is not None and (not isinstance(files, list) or len(files) > 12
+                                                        or not all(display(path, 180) for path in files))):
+            return None
+        if type(omitted) is not int or not 0 <= omitted <= 2**32 - 1:
+            return None
+        result.update({names: files, count: omitted})
     if shell is not None:
         if (not isinstance(shell, dict) or not display(shell.get('command'), 240)
                 or not display(shell.get('output'), 600) or type(shell.get('error')) is not bool):
             return None
         shell = {name: shell[name] for name in ('command', 'output', 'error')}
-    return {'cap': record['max_responses'], 'changed_files': files, 'omitted_files': omitted, 'shell': shell}
+    return {**result, 'shell': shell}
 
 
 def step_facts(path):

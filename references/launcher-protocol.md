@@ -70,7 +70,11 @@ and a pin that names its thinking level, such as `openai-codex/gpt-5.6-luna:low`
   aborted, failed or answered off the pin is not finished.
 - The check is per answer the adapter observes. Later model switches inside the session
   are not watched.
-- With `--max-responses N`, admission leaves a watcher (in its own session) that counts the
+- With `--max-responses N`, the worker sees how many responses remain before each request,
+  including the one it is about to make. Resume counts the retained session's answers.
+  At zero, the hook holds the next generation for the existing watcher. Classic Pi uses
+  its per-request `context` extension hook. Durable uses its pinned `beforeRequest` hook.
+  Admission leaves a watcher (in its own session) that counts the
   assistant answers in the session file every half second and, once there are N, ends Pi's
   process group before saving any stop evidence. The finished probe counts the
   same recorded answers, so a missing checkpoint cannot hide a reached cap.

@@ -13,8 +13,9 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { showBudget } from './response-budget.mjs';
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context';
-import { createRegistry, defineExtension, Harness, LiveDoc, section } from '@earendil-works/pi-durable';
+import { createRegistry, defineExtension, GenerationTask, Harness, hook, LiveDoc, section } from '@earendil-works/pi-durable';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import { createCodingTools } from '@earendil-works/pi-durable/tools';
@@ -25,7 +26,7 @@ const { values } = parseArgs({ options: {
   model: { type: 'string' }, thinking: { type: 'string' }, cwd: { type: 'string' },
   'prompt-file': { type: 'string' }, admitted: { type: 'string' },
   // Unused here; it names the step on the command line, so a stop can confirm this process is that step's worker.
-  contract: { type: 'string' },
+  contract: { type: 'string' }, 'max-responses': { type: 'string' },
 } });
 const fail = (message) => { console.error(`pi-durable-worker: ${message}`); process.exit(1); };
 const operation = values.operation;
@@ -53,7 +54,13 @@ if (!models.getModel(provider, modelId)) fail(`${values.model} is not among Pi's
 
 const contextFiles = loadProjectContextFiles({ cwd, agentDir });
 const { skills } = loadSkills({ cwd, agentDir, skillPaths: [], includeDefaults: true });
-const Build = defineExtension({ name: 'tink-sdlc-build', sections: [
+const cap = Number(values['max-responses']);
+const Build = defineExtension({ name: 'tink-sdlc-build', hooks: cap ? [hook(GenerationTask, {
+  async beforeRequest({ messages }) {
+    await sync();
+    return showBudget(messages, cap, responses);
+  },
+})] : [], sections: [
   section('cwd', () => cwd),
   section('project-context', () => contextFiles.map((file) => `<file path="${file.path}">\n${file.content}\n</file>`)
     .join('\n') || undefined),
@@ -78,6 +85,7 @@ const harness = await Harness.open(await openNodeSqliteStorage(store), {
 const now = () => new Date().toISOString();
 const emit = (line) => process.stdout.write(JSON.stringify(line) + '\n');
 emit({ type: 'session', version: 3, id, timestamp: now(), cwd });
+let responses = 0;
 let parent = null;
 let last;
 if (existsSync(mirror)) {
@@ -85,6 +93,7 @@ if (existsSync(mirror)) {
     let row;
     try { row = JSON.parse(line); } catch { continue; } // a torn last line from a crash
 
+    if (row.type === 'message' && row.message.role === 'assistant') responses++;
     if (row.id) parent = row.id;
     if (row.entry !== undefined) last = row.entry;
   }
@@ -113,6 +122,7 @@ const sync = () => {
       for (const entry of page.items) {
         if (entry.id === last) continue;
         (entry.model ?? []).forEach((message, index) => {
+          if (message.role === 'assistant') responses++;
           record({ type: 'message', id: `${entry.id}:${index}`, entry: entry.id, message });
           if (message.role === 'assistant' || message.role === 'toolResult') emit({ type: 'message_end', message });
         });

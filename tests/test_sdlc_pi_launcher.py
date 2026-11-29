@@ -174,7 +174,9 @@ class PiLauncherTests(StageBase):
             self.assertIn('Send no requests to production or live endpoints unless the approved inputs allow them', prompt)
             self.assertIn('stop any local server or background process you start before ending your turn', prompt)
             # tink-sdlc#185: two build turns ended uncommitted, so verify had no candidate.
-            self.assertIn(f'Commit your work in {self.root} before ending your turn, even when a check still fails', prompt)
+            self.assertIn('As soon as the required machine checks pass, choose the relevant files and commit the candidate.', prompt)
+            self.assertIn(f'what still needs human judgment to {self.report} before making any optional edits', prompt)
+            self.assertIn(f'If no candidate has passed before you finish, commit your work in {self.root}', prompt)
             # tink-sdlc#168: fresh steps read the whole 55 KB guide before the first edit.
             guide = self.root / '_system/SDLC.md'
             self.assertIn(f'Of {guide}, read only #implementation-and-verification, #pinned-build-steps', prompt)
@@ -395,6 +397,9 @@ class PiLauncherTests(StageBase):
         self.assertEqual(step['cap_stop']['cap'], 3)
         self.assertIn('game.js', step['cap_stop']['changed_files'])
         self.assertIn('style.css', step['cap_stop']['changed_files'])
+        self.assertEqual(step['cap_stop']['unfinished_files'], ['style.css'])
+        self.assertEqual(step['cap_stop']['omitted_unfinished_files'], 0)
+        self.assertIn('Uncommitted at stop: style.css', self.sdlc('status', 'r').stdout)
         self.assertEqual(step['cap_stop']['shell'], {
             'command': 'node tests/game.mjs', 'output': 'PASS TEST browser check', 'error': False})
         self.assertIn('complete --stopped-by cap', status['next_action'])

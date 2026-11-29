@@ -226,7 +226,8 @@ python3 _system/scripts/sdlc.py step <run> build complete --stopped-by operator 
 - `launch` and `resume` recheck every definition gate and resolve the exact model offline first. The
   prompt names the approved inputs, `stages/03-build/CONTEXT.md`, the guide sections a build step needs, the
   previous step's state and report, and the report path; quotes the repository's own `AGENTS.md` rules (outside generated blocks, up to 32000 bytes) and asks the report to answer each one the change triggers; limits writes to
-  the checkout and report; tells the worker to commit before ending each turn; and forbids `sdlc.py step`, `stage` and `decide`. Inside the session
+  the checkout and report; asks the worker to commit its first passing candidate and write its
+  checks and remaining human judgment in the report before optional edits; and forbids `sdlc.py step`, `stage` and `decide`. Inside the session
   `TINK_SDLC_STEP_SESSION=1` makes `step` refuse everything but `show`. Resume keeps the same session.
 - `complete` needs a nonempty report at the exact path and the adapter's offline confirmation that the
   agent's latest turn ended on the pin. A paused, failed or running agent leaves the step `active`.
