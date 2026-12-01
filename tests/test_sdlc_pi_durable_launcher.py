@@ -170,6 +170,7 @@ class PiDurableLauncherTests(StageBase):
             self.assertEqual(resumed[field], launched[field], field)
         # The second answer ends the turn and uses the cap of two, so the step reads as capped.
         self.wait(lambda: self.status_step().get('response_cap_reached'), 'the resumed answer')
+        self.wait(lambda: self.gone(resumed['process_group']), 'the resumed worker exit')
         self.assertEqual(self.marker.read_text(), 'ran\n', 'the interrupted command ran again')
         requests = self.requests()
         self.assertEqual([r['interrupted'] for r in requests], [False, True])
@@ -194,6 +195,7 @@ class PiDurableLauncherTests(StageBase):
             wrapper.chmod(0o755)
             self.adapter = self.root / '_system/scripts/pi-launcher'
             self.env['TINK_SDLC_PI'] = str(wrapper)
+            self.env['TEST_STUB_NO_HOLD'] = '1'
         self.git('config', 'user.name', 'TEST worker')
         self.git('config', 'user.email', 'worker@example.test')
         self.stub({'bash': 'echo candidate > app.txt && test -s app.txt'},
@@ -227,6 +229,19 @@ class PiDurableLauncherTests(StageBase):
 
     def test_durable_shows_remaining_responses_and_preserves_the_candidate_across_resume(self):
         self.check_first_candidate_and_budget()
+
+    def test_a_worker_whose_turn_ended_exits_and_its_step_completes(self):
+        self.stub({'text': 'TEST done.'})
+        self.prepare(cap=5)
+        self.step('launch')
+        group = self.contract()['process_group']
+        self.addCleanup(lambda: self.gone(group) or os.killpg(group, signal.SIGKILL))
+        # The stub keeps a provider connection open for minutes, as Codex's cached WebSocket does.
+        self.wait(lambda: self.gone(group), 'the worker exit after its ended turn', seconds=15)
+        self.assertFalse(self.status_step().get('response_cap_reached'))
+        self.report.write_text('# TEST build report\n')
+        self.step('complete')
+        self.assertEqual(len(self.requests()), 1)
 
     def test_the_cap_stops_a_live_worker_and_records_its_last_shell_command(self):
         self.stub({'bash': f'printf "one\\n" >> {self.marker}'}, {'bash': 'sleep 60'})
