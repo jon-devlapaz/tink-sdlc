@@ -268,10 +268,19 @@ def prompt(args, operation, checkout):
                       + '\n'.join(pending_line(item) for item in pending)
                       + f'\nOnce the prerequisite exists, propose activation as described in '
                       f'{guide}#seed-definition-comparison: add an activation object to the item in '
-                      f'{run_dir / "seed-checks.json"} with the real cmd, cwd and prerequisite evidence; keep '
+                      f'{run_dir / "seed-checks.json"} with the real cmd, cwd and prerequisite evidence; if the '
+                      f'test is in a file that existed at base, also list that file under "tests" as a path from '
+                      f'the repository root, or verify cannot prove the test fails at base; keep '
                       f'the original proposal intact. Activating the proposed cmd in its cwd matches the '
                       f'confirmed seed; any other command needs the operator\'s stage-3 approval. Activation '
                       f'is not proof: verify must run it green. Mention the activation in your handoff report.')
+    # tinkery#1104 dogfood: a repair step never learned why verify failed, and repeated the miss.
+    verification = run.get('verification')
+    if (isinstance(verification, dict) and verification.get('result') == 'failed'
+            and isinstance(verification.get('error'), str) and verification['error'].strip()):
+        said = ' '.join(verification['error'].split())[:2000]
+        reading += (f' The last verify of this run failed: <verify-error>{said}</verify-error> '
+                    f'If that cause still applies on HEAD, fix it first; verify runs again on your commit.')
     step = Path(args.contract)
     duty = 'Never run sdlc.py step, stage or decide.'
     if read_json(step, 'Step contract').get('verify_worker_commit') is True:

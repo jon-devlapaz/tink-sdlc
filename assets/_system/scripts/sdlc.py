@@ -1253,7 +1253,8 @@ def verify(args, *, before_check=None):
                                     copied.append(name)
                             if not copied:
                                 raise ValueError(f'{unrelated}names no file that is new since base {base[:12]} and its '
-                                                 f'activation lists no changed test{log_hint}')
+                                                 f'activation lists no changed test; if the test is in a file that existed at base, '
+                                                 f'list it in the activation\'s "tests" (path from the repository root){log_hint}')
                             (Path(export) / check['cwd']).mkdir(parents=True, exist_ok=True)
                             log.write(f"\n# {item['id']} at base {base}, with {', '.join(copied)} from the candidate\n")
                             log.flush()

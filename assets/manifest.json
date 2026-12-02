@@ -1,5 +1,5 @@
 {
-  "version": "1.80.2",
+  "version": "1.80.3",
   "files": {
     ".tink/skillsets/build-skillset.json": "8e4b6397b31e9d830a7baa6d887891505d1b3354a3482ef2c9a876dbdb291445",
     ".tink/skillsets/deployment-skillset.json": "9a89b7593f86f593afe3d81878d97b14ee0143d734eeb4fd0adca6ef8f7a6732",
@@ -18,9 +18,9 @@
     "_system/scripts/pi-durable/response-budget.mjs": "95dbd2cd80f6bcfb7dba72bc9ccd7ab6c661069746477a3d7f5fc6437fe962fa",
     "_system/scripts/pi-durable/tool-shell": "94710be00ed20f4cd001a59edfe52fdda426bccd8c8fe2540f039c76353e3118",
     "_system/scripts/pi-durable/worker.mjs": "37722a033fadcf7ec3f2ee59ed02cf22b3b73075d111514602e913fdb66f2e1e",
-    "_system/scripts/pi-durable-launcher": "9619629ede1fe2d205b2b5bcec8549039ec097780335a98d62e9c0730be8e715",
-    "_system/scripts/pi-launcher": "d22cc7b590a3076f4224eede90fea15ae96c1174c12ce69812cf345bf76c222c",
-    "_system/scripts/sdlc.py": "d46c6065955ea11a072f4b2279a4ab86f1f6b7af354e99b364d79a7c374c472b",
+    "_system/scripts/pi-durable-launcher": "f6b0d3c24e3f7ae0a434dc5d82aa925aab051ca940beda4cb4f6d471d39e7c94",
+    "_system/scripts/pi-launcher": "dd70fef417d8914661089eecadab2477a1df1b02ab7c07b50ce92b68a7865c43",
+    "_system/scripts/sdlc.py": "fd99410d31e973a1f8093226a81f523e01e6dd52c6c5ee6188597d9cf7709e11",
     "_system/scripts/worker_candidate.py": "b1d1c17905266646665ac5135dcd803b06e022f7803413cc4f9cd6cb654dffbb",
     "_system/verification.json": "1308d67c7c43c1a8f5c90cde99a69e217a7fa7c553cece572ecf3228b50fa937",
     "stages/01-plan/CONTEXT.md": "a2bb0ea20740f8d2debf7d7c3b4e09107fa49e50f7b06e86c0383a24a485540c",
