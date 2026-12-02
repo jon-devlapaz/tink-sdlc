@@ -41,6 +41,8 @@ LABEL_KINDS = ('correction', 'none', 'accepted', 'rejected')
 ISSUE_URL = re.compile(r'https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/issues/[1-9][0-9]{0,9}')
 PR_URL = re.compile(r'https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/pull/[1-9][0-9]{0,9}')
 ITEM_ID = re.compile(r'[a-z0-9][a-z0-9-]{0,39}')
+# Paths verify may treat as tests when an activation lists none: a test folder or a test-named file.
+TEST_FILE = re.compile(r'(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|_(test|spec)\.[^/]*$|\.(test|spec)\.[^/]*$')
 ITEM_KEYS = {'id', 'description', 'verify'}
 CHECK_KEYS = {'argv', 'timeout_seconds'}
 # Variables that change what a test runner runs or reports (#197). Verify takes them only from the committed
@@ -1232,7 +1234,16 @@ def verify(args, *, before_check=None):
                                         (Path(export) / name).parent.mkdir(parents=True, exist_ok=True)
                                         shutil.copy2(ROOT / name, Path(export) / name)
                                         copied.append(name)
-                            for test in activated[item['id']]:
+                            listed = activated[item['id']]
+                            if not listed and not copied:
+                                # Infer changed test files rather than make the builder list them (2026-12-02
+                                # dogfood: a correct candidate failed verify only for a missing "tests" entry).
+                                # Only test-named files qualify, so the code under test never reaches the base.
+                                listed = [name for name in git('diff', '--name-only', '-z', base, '--').decode().split('\0')
+                                          if name and TEST_FILE.search(name) and (ROOT / name).is_file()]
+                                if listed:
+                                    log.write(f"\n# {item['id']}: inferred changed tests {', '.join(listed)}\n")
+                            for test in listed:
                                 name = os.path.normpath(test)
                                 linked = [p for p in (Path(export) / name, *(Path(export) / name).parents,
                                                       ROOT / name, *(ROOT / name).parents)
@@ -2889,12 +2900,18 @@ def stage(args):
             failure = None if used.returncode == 0 else next((l for l in used.stderr.splitlines() if l.strip()), f'tink use exited {used.returncode}')
         except (subprocess.TimeoutExpired, OSError) as error:
             failure = f'tink use did not complete: {error}'
-        if failure and '[not_found]' in failure:
-            failure += (f'; to add the stage skills, review the pin, then run: tink library fetch .tink/skillsets/{skillset}.json'
-                        ' (or take tink off PATH to open the stage without them)')
-        if failure:
+        fetch = f'review the pin, then run: tink library fetch .tink/skillsets/{skillset}.json'
+        # Skills are optional, so a library without them opens the stage unless the policy requires Tink.
+        # 2026-12-02 Mac dogfood: a missing skill blocked every build stage on a machine that never fetched them.
+        policy = ROOT / CHECK_POLICY
+        if failure and '[not_found]' in failure and not (policy.is_file() and read_json(policy).get('require_tink') is True):
+            print(f'skills: skipped ({failure}); the agent will run without stage disciplines. To add them, {fetch}')
+        elif failure:
+            if '[not_found]' in failure:
+                failure += f'; require_tink is true, so to add the stage skills, {fetch}'
             abandon(failure, 'skillset')
-        print(f'skills: compiled {skillset} into {target}')
+        else:
+            print(f'skills: compiled {skillset} into {target}')
     else:
         print(notice)
     if setup and args.check:

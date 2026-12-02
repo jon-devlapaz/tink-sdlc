@@ -481,7 +481,21 @@ class RedAtBase(StageBase):
                 self.assertIn(refusal, result.stderr)
                 self.assertEqual(outside.read_text(), 'true\n')
 
+    def test_a_changed_test_named_file_is_inferred_when_none_is_listed(self):
+        # 2026-12-02 Mac dogfood: a correct candidate failed verify only because "tests" was left out.
+        (self.root / 'test_check.sh').write_text('true\n')
+        self.build('#!/bin/sh\n. ./test_check.sh\n', script_at_base=True)
+        (self.root / 'test_check.sh').write_text('test -f feature\n')
+        self.git('commit', '-qam', 'TEST changed check', env=IDENT)
+        self.approve_all()
+        result, receipt = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(receipt['red_at_base']['copied'], {'seed-1': ['test_check.sh']})
+        log = (self.path / '04-test/output/test-log.md').read_text()
+        self.assertIn('# seed-1: inferred changed tests test_check.sh', log)
+
     def test_a_changed_test_not_listed_still_names_no_new_file(self):
+        # `future` is not test-named, so verify infers nothing: the code under test never reaches the base.
         self.build('#!/bin/sh\ntest -f feature\n', script_at_base='#!/bin/sh\nexit 0\n')
         result, receipt = self.verify()
         self.assertNotEqual(result.returncode, 0)
