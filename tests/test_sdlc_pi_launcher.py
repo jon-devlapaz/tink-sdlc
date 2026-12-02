@@ -217,6 +217,26 @@ class PiLauncherTests(StageBase):
             self.assertIn(f'#{heading}', prompt)
             self.assertIn('\n## ' + heading.replace('-', ' ').capitalize(), guide.read_text())
 
+    def test_a_step_after_a_failed_verify_is_told_why_it_failed(self):
+        # 2026-12-02 Mac dogfood: a repair step never learned the verify error and repeated the miss.
+        self.prepare()
+        self.launch()
+        self.assertNotIn('The last verify', self.calls()[-1][-1])
+        (self.root / 'runs/r/checklist.json').write_text(json.dumps({'schema': 1, 'items': [
+            {'id': 'a', 'description': 'd', 'verify': 'v',
+             'check': {'argv': ['python3', '-c', 'raise SystemExit(3)'], 'timeout_seconds': 20}}]}))
+        self.decide('r', 3)
+        self.commit_run()
+        verified = self.sdlc('verify', 'r', cwd=self.root)
+        self.assertNotEqual(verified.returncode, 0, verified.stdout + verified.stderr)
+        error = json.loads(self.sdlc('status', 'r', '--json', cwd=self.root).stdout)['run']['verification']['error']
+        self.report.with_name('build.md').write_text('TEST handoff')
+        self.step('build', 'complete')
+        self.prepare('fix')
+        self.launch('fix')
+        self.assertIn(f' The last verify of this run failed: {error.strip()} Fix that cause first; '
+                      'verify runs again on your commit.', self.calls()[-1][-1])
+
     def test_the_prompt_quotes_repository_rules_and_asks_the_report_to_answer_each(self):
         # tinkery#1011: socratink's AGENTS.md required a tutor eval for a tutor change; the worker never said.
         agents = self.root / 'AGENTS.md'
