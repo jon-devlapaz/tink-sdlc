@@ -494,6 +494,19 @@ class RedAtBase(StageBase):
         log = (self.path / '04-test/output/test-log.md').read_text()
         self.assertIn('# seed-1: inferred changed tests test_check.sh', log)
 
+    def test_a_changed_support_file_is_never_inferred(self):
+        # A helper can fail at base for reasons the check does not test, so only test-named files are inferred.
+        (self.root / 'tests').mkdir()
+        (self.root / 'tests/conftest.sh').write_text('true\n')
+        self.build('#!/bin/sh\n. ./tests/conftest.sh\n', script_at_base=True)
+        (self.root / 'tests/conftest.sh').write_text('test -f feature\n')
+        self.git('commit', '-qam', 'TEST changed helper', env=IDENT)
+        self.approve_all()
+        result, receipt = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('names no file that is new since base', result.stderr)
+        self.assertNotIn('inferred changed tests', (self.path / '04-test/output/test-log.md').read_text())
+
     def test_a_changed_test_not_listed_still_names_no_new_file(self):
         # `future` is not test-named, so verify infers nothing: the code under test never reaches the base.
         self.build('#!/bin/sh\ntest -f feature\n', script_at_base='#!/bin/sh\nexit 0\n')
@@ -617,6 +630,18 @@ class Probe(StageBase):
         result = self.probe(self.patch('TEST-fault.diff', '--- a/helper\n+++ b/helper\n@@ -1 +1 @@\n-TEST helper\n+TEST\n'))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('not the files the check names: helper', result.stderr)
+        self.assertEqual(self.records(), [])
+
+    def test_without_listed_tests_a_patch_to_a_test_named_file_is_refused(self):
+        # Verify can infer any changed test-named file as this check's test, so a fault may not edit one.
+        (self.root / 'test_helper.sh').write_text('TEST helper\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'TEST test-named helper', env=IDENT)
+        self.approve_all()
+        result = self.probe(self.patch('TEST-fault.diff',
+                                       '--- a/test_helper.sh\n+++ b/test_helper.sh\n@@ -1 +1 @@\n-TEST helper\n+TEST\n'))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('not the files the check names: test_helper.sh', result.stderr)
         self.assertEqual(self.records(), [])
 
     def test_a_check_that_already_fails_clean_is_inconclusive_not_caught(self):
