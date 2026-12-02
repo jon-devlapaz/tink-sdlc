@@ -56,6 +56,7 @@ class StageBase(unittest.TestCase):
                         '  echo "usage: tink use"; exit 0\n'
                         'fi\n'
                         'echo "$PWD|$*" >> "$TINK_LOG"\n'
+                        'if [ -n "$TINK_MISSING" ]; then echo "tink use: Skill \'TEST-skill\' not found in library [not_found]" >&2; exit 1; fi\n'
                         'if [ -n "$TINK_FAIL" ]; then echo "boom: bad pin" >&2; echo "second line" >&2; exit 1; fi\n'
                         'echo "compiled"\nexit 0\n')
         shim.chmod(0o755)
@@ -398,6 +399,16 @@ class HereMode(StageBase):
         self.assertIn('stage not opened: fix the skillset problem above', result.stderr)
         self.assertNotIn('Launch prompt', result.stdout)
         self.assertNotIn('Begin stage', result.stdout)
+        self.assertNotIn('tink library fetch', result.stderr)
+
+    def test_a_missing_skill_names_the_fetch_command(self):
+        # 2026-12-02 Mac dogfood: the library lacked the build skills and the refusal named no way out.
+        self.new_run('r')
+        result = self.stage('r', 3, ok=False, env={**IDENT, 'TINK_MISSING': '1'})
+        self.assertIn("tink use: Skill 'TEST-skill' not found in library [not_found]; to add the stage skills, "
+                      'review the pin, then run: tink library fetch .tink/skillsets/build-skillset.json '
+                      '(or take tink off PATH to open the stage without them)', result.stderr)
+        self.assertIn('stage not opened: fix the skillset problem above', result.stderr)
 
     def test_check_writes_nothing(self):
         self.new_run('r')
