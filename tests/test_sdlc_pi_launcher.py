@@ -234,8 +234,9 @@ class PiLauncherTests(StageBase):
         self.step('build', 'complete')
         self.prepare('fix')
         self.launch('fix')
-        self.assertIn(f' The last verify of this run failed: {error.strip()} Fix that cause first; '
-                      'verify runs again on your commit.', self.calls()[-1][-1])
+        self.assertIn(f' The last verify of this run failed: <verify-error>{" ".join(error.split())}</verify-error> '
+                      'If that cause still applies on HEAD, fix it first; verify runs again on your commit.',
+                      self.calls()[-1][-1])
 
     def test_the_prompt_quotes_repository_rules_and_asks_the_report_to_answer_each(self):
         # tinkery#1011: socratink's AGENTS.md required a tutor eval for a tutor change; the worker never said.
@@ -305,7 +306,8 @@ class PiLauncherTests(StageBase):
             self.assertIn(str(self.root / 'runs/r/checklist.json'), prompt)
             for instruction in ('Once the prerequisite exists', 'keep the original proposal intact',
                                 'Activating the proposed cmd in its cwd matches the confirmed seed',
-                                "operator's stage-3 approval", 'not proof', 'handoff report'):
+                                "operator's stage-3 approval", 'not proof', 'handoff report',
+                                'also list that file under "tests" as a path from the repository root'):
                 self.assertIn(instruction, prompt)
         for item in value['items']:
             if item['kind'] == 'provisional':

@@ -278,8 +278,9 @@ def prompt(args, operation, checkout):
     verification = run.get('verification')
     if (isinstance(verification, dict) and verification.get('result') == 'failed'
             and isinstance(verification.get('error'), str) and verification['error'].strip()):
-        reading += (f' The last verify of this run failed: {verification["error"].strip()} '
-                    f'Fix that cause first; verify runs again on your commit.')
+        said = ' '.join(verification['error'].split())[:2000]
+        reading += (f' The last verify of this run failed: <verify-error>{said}</verify-error> '
+                    f'If that cause still applies on HEAD, fix it first; verify runs again on your commit.')
     step = Path(args.contract)
     duty = 'Never run sdlc.py step, stage or decide.'
     if read_json(step, 'Step contract').get('verify_worker_commit') is True:
