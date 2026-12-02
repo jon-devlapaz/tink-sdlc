@@ -1,5 +1,5 @@
 {
-  "version": "1.80.3",
+  "version": "1.80.4",
   "files": {
     ".tink/skillsets/build-skillset.json": "8e4b6397b31e9d830a7baa6d887891505d1b3354a3482ef2c9a876dbdb291445",
     ".tink/skillsets/deployment-skillset.json": "9a89b7593f86f593afe3d81878d97b14ee0143d734eeb4fd0adca6ef8f7a6732",
@@ -12,7 +12,7 @@
     "_shared/intent-template.md": "e2676829d95b2bb42977db3116ef336ad9cbf3a1ae6661c3e8167d3df21c1164",
     "_shared/plan-template.md": "fe93363211dcc70b73843b0fa7827f8f9ca7b26e185db7a6b6e9d2adf5a42c00",
     "_shared/spec-template.md": "1d2ed67fa0611f0bb7fc2eac110346cc3a7d4184443324fded0eb8324b6eac28",
-    "_system/SDLC.md": "0cdf7d9fcd05eee9b11ba3783d754a99acc21bb927142e6e0e172d83d77eefba",
+    "_system/SDLC.md": "0c6d0a84993bea0fc9a26c27961a554997fca8b824a40750863fab3a763fe2d4",
     "_system/scripts/pi-durable/package-lock.json": "5dbb34c6f0281b9c87b9776629e98acc36911181b5b82dd516f7723d4ac870b9",
     "_system/scripts/pi-durable/package.json": "0ac5c11fde54e8f33b5b7e79f3036220459ed52826611af5a324d3ec93526de8",
     "_system/scripts/pi-durable/response-budget.mjs": "95dbd2cd80f6bcfb7dba72bc9ccd7ab6c661069746477a3d7f5fc6437fe962fa",
@@ -20,7 +20,7 @@
     "_system/scripts/pi-durable/worker.mjs": "37722a033fadcf7ec3f2ee59ed02cf22b3b73075d111514602e913fdb66f2e1e",
     "_system/scripts/pi-durable-launcher": "f6b0d3c24e3f7ae0a434dc5d82aa925aab051ca940beda4cb4f6d471d39e7c94",
     "_system/scripts/pi-launcher": "dd70fef417d8914661089eecadab2477a1df1b02ab7c07b50ce92b68a7865c43",
-    "_system/scripts/sdlc.py": "fd99410d31e973a1f8093226a81f523e01e6dd52c6c5ee6188597d9cf7709e11",
+    "_system/scripts/sdlc.py": "43ec363a563f27f292ea229e6a863c497ba174afe5afbc53a15977f15655dd43",
     "_system/scripts/worker_candidate.py": "b1d1c17905266646665ac5135dcd803b06e022f7803413cc4f9cd6cb654dffbb",
     "_system/verification.json": "1308d67c7c43c1a8f5c90cde99a69e217a7fa7c553cece572ecf3228b50fa937",
     "stages/01-plan/CONTEXT.md": "a2bb0ea20740f8d2debf7d7c3b4e09107fa49e50f7b06e86c0383a24a485540c",

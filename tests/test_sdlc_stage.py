@@ -401,14 +401,26 @@ class HereMode(StageBase):
         self.assertNotIn('Begin stage', result.stdout)
         self.assertNotIn('tink library fetch', result.stderr)
 
-    def test_a_missing_skill_names_the_fetch_command(self):
-        # 2026-12-02 Mac dogfood: the library lacked the build skills and the refusal named no way out.
+    def test_a_missing_skill_opens_the_stage_without_disciplines(self):
+        # 2026-12-02 Mac dogfood: a library without the build skills blocked every build stage; skills are optional.
         self.new_run('r')
+        result = self.stage('r', 3, env={**IDENT, 'TINK_MISSING': '1'})
+        self.assertIn("skills: skipped (tink use: Skill 'TEST-skill' not found in library [not_found]); the agent will "
+                      'run without stage disciplines. To add them, review the pin, then run: '
+                      'tink library fetch .tink/skillsets/build-skillset.json', result.stdout)
+        self.assertIn('Launch prompt', result.stdout)
+        self.assertTrue((self.wt / 'r').is_dir())
+
+    def test_a_missing_skill_refuses_when_the_policy_requires_tink(self):
+        self.set_checks([PASSING], require_tink=True)
+        self.new_run('r')
+        self.commit_run()
         result = self.stage('r', 3, ok=False, env={**IDENT, 'TINK_MISSING': '1'})
-        self.assertIn("tink use: Skill 'TEST-skill' not found in library [not_found]; to add the stage skills, "
-                      'review the pin, then run: tink library fetch .tink/skillsets/build-skillset.json '
-                      '(or take tink off PATH to open the stage without them)', result.stderr)
+        self.assertIn("tink use: Skill 'TEST-skill' not found in library [not_found]; require_tink is true, so to add "
+                      'the stage skills, review the pin, then run: tink library fetch .tink/skillsets/build-skillset.json',
+                      result.stderr)
         self.assertIn('stage not opened: fix the skillset problem above', result.stderr)
+        self.assertFalse((self.wt / 'r').exists())
 
     def test_check_writes_nothing(self):
         self.new_run('r')
