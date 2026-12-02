@@ -228,16 +228,31 @@ class TinkeryIntake(StageBase):
         items = json.loads((self.root / 'runs/r/seed-checks.json').read_text())['items']
         self.assertTrue(all(item['origin'] == 'agent-confirmed-seed' for item in items))
 
+    def test_v3_terminal_agent_declaration_keeps_any_action_tinkery_names(self):
+        # Tinkery owns the action wording (tinkery#1055: a headless confirm names its command).
+        confirmation = self.declared_receipt()
+        confirmation['actor']['action'] = 'ran tinkery seed step confirm; nobody typed at a terminal'
+        (self.seed.parent / 'seed-confirmation.json').write_text(json.dumps(confirmation))
+        result = self.stage('r', 1, '--seed-contract', str(self.seed), '--tinkery', str(self.verifier()))
+        self.assertIn('agent-confirmed seed contract', result.stdout)
+        metadata = json.loads((self.root / 'runs/r/run.json').read_text())
+        self.assertEqual(metadata['seed_contract']['confirmation'], confirmation)
+
     def test_v3_terminal_declaration_other_than_agent_refuses(self):
         original = self.declared_receipt()
         receipt = self.seed.parent / 'seed-confirmation.json'
         for key, value in [('declaration', 'declared: human'), ('declaration', 'not declared'),
-                           ('identity', 'verified'), ('action', ''), ('extra', 'TEST')]:
+                           ('identity', 'verified'), ('action', ''), ('action', '  '), ('action', None),
+                           ('action', ['x']), ('by', 'agent'), ('by', 'human'), ('extra', 'TEST')]:
             with self.subTest(key=key, value=value):
                 confirmation = copy.deepcopy(original)
                 confirmation['actor'][key] = value
                 receipt.write_text(json.dumps(confirmation))
                 self.refuse(self.verifier(), 'agent confirmation needs agent attribution')
+        confirmation = copy.deepcopy(original)
+        del confirmation['actor']['action']
+        receipt.write_text(json.dumps(confirmation))
+        self.refuse(self.verifier(), 'agent confirmation needs agent attribution')
 
     def test_v3_unverified_draft_and_changed_attribution_refuse(self):
         self.agent_receipt()

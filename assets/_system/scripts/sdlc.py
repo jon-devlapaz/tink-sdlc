@@ -2555,11 +2555,13 @@ def stage_seed_contract(value, tinkery):
     confirmation = read_confirmation()
     if type(confirmation.get('schema_version')) is int and confirmation['schema_version'] == 3:
         actor = confirmation.get('actor')
-        # Tinkery launched with `--operator agent` declares the agent at the terminal;
+        # Tinkery launched with `--operator agent` declares the agent at the terminal and names the
+        # action it observed (Tinkery owns that wording and verifies it against the seed);
         # older receipts name the agent, its operator, a source and a two-way/small class.
-        declared = {'by': 'terminal', 'declaration': 'declared: agent',
-                    'action': 'typed confirm at this terminal',
-                    'identity': 'declaration is not verified identity'}
+        declared = (isinstance(actor, dict) and set(actor) == {'by', 'declaration', 'action', 'identity'}
+                    and actor.get('by') == 'terminal' and actor.get('declaration') == 'declared: agent'
+                    and actor.get('identity') == 'declaration is not verified identity'
+                    and isinstance(actor.get('action'), str) and bool(actor['action'].strip()))
         fields = {'by', 'agent', 'authorizing_operator', 'source', 'class'}
         classification = actor.get('class') if isinstance(actor, dict) else None
         class_fields = {'door', 'door_reason', 'blast_radius', 'blast_radius_reason'}
@@ -2570,7 +2572,7 @@ def stage_seed_contract(value, tinkery):
                  and classification.get('door') == 'two_way' and classification.get('blast_radius') == 'small'
                  and all(isinstance(classification.get(key), str) and classification[key].strip()
                          for key in ('door_reason', 'blast_radius_reason')))
-        if confirmation.get('operator') != 'agent' or not (actor == declared or named):
+        if confirmation.get('operator') != 'agent' or not (declared or named):
             raise ValueError('Tinkery agent confirmation needs agent attribution: a terminal '
                              '`declared: agent` or a complete named agent with its operator, source '
                              'and two-way/small class; confirm the seed in Tinkery and retry.')
