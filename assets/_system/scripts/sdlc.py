@@ -1120,6 +1120,8 @@ def probe(args):
                 raise ValueError('The fault patch does not apply to HEAD: ' + applied.stderr.decode().strip())
             after = contents()
             changed = sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
+            if 'activation' in record and not record['activation'].get('tests'):
+                changed = sorted(set(changed) | {name for name in files if TEST_FILE.search(name)})
             if changed:
                 raise ValueError('The fault patch must change the code under test, not the files the check names: '
                                  + ', '.join(changed))
@@ -2797,9 +2799,11 @@ def stage(args):
         shown = run_git(ROOT, 'show', f'HEAD:{CHECK_POLICY}')
         if shown.returncode == 0:
             try:
-                require_tink = json.loads(shown.stdout).get('require_tink') is True
+                require_tink = json.loads(shown.stdout).get('require_tink', False)
             except (ValueError, AttributeError):
                 raise ValueError(f'{CHECK_POLICY} at HEAD is not a JSON object') from None
+            if not isinstance(require_tink, bool):
+                raise ValueError(f'{CHECK_POLICY} at HEAD: require_tink must be true or false')
     if tink:
         require_tink_use(tink)
     stage_dir = STAGE_DIRS[n]
