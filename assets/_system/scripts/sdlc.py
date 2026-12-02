@@ -41,8 +41,9 @@ LABEL_KINDS = ('correction', 'none', 'accepted', 'rejected')
 ISSUE_URL = re.compile(r'https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/issues/[1-9][0-9]{0,9}')
 PR_URL = re.compile(r'https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/pull/[1-9][0-9]{0,9}')
 ITEM_ID = re.compile(r'[a-z0-9][a-z0-9-]{0,39}')
-# Paths verify may treat as tests when an activation lists none: a test folder or a test-named file.
-TEST_FILE = re.compile(r'(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|_(test|spec)\.[^/]*$|\.(test|spec)\.[^/]*$')
+# Files verify may treat as tests when an activation lists none: test-named files only, never a folder's
+# support files (conftest.py, __init__.py, fixtures), which could fail at base for reasons the check does not test.
+TEST_FILE = re.compile(r'(^|/)test_[^/]*$|_(test|spec)\.[^/]*$|\.(test|spec)\.[^/]*$')
 ITEM_KEYS = {'id', 'description', 'verify'}
 CHECK_KEYS = {'argv', 'timeout_seconds'}
 # Variables that change what a test runner runs or reports (#197). Verify takes them only from the committed
@@ -1074,6 +1075,9 @@ def probe(args):
         record = next(entry for entry in read_json(path / 'seed-checks.json')['items'] if entry['id'] == args.check)
         case = record.get('failure_case')
         named |= {os.path.normpath(test) for test in record.get('activation', {}).get('tests', [])}
+        if 'activation' in record and not record['activation'].get('tests'):
+            # Verify may infer this check's tests from any changed test-named file, so a fault may touch none.
+            named |= {name for name in git('ls-files', '-z').decode().split('\0') if name and TEST_FILE.search(name)}
         log_path = path / '04-test/output/probe-log.md'
         log_path.parent.mkdir(parents=True, exist_ok=True)
         def run_in(export, log, label):
@@ -1116,6 +1120,8 @@ def probe(args):
                 raise ValueError('The fault patch does not apply to HEAD: ' + applied.stderr.decode().strip())
             after = contents()
             changed = sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
+            if 'activation' in record and not record['activation'].get('tests'):
+                changed = sorted(set(changed) | {name for name in files if TEST_FILE.search(name)})
             if changed:
                 raise ValueError('The fault patch must change the code under test, not the files the check names: '
                                  + ', '.join(changed))
@@ -1240,7 +1246,10 @@ def verify(args, *, before_check=None):
                                 # dogfood: a correct candidate failed verify only for a missing "tests" entry).
                                 # Only test-named files qualify, so the code under test never reaches the base.
                                 listed = [name for name in git('diff', '--name-only', '-z', base, '--').decode().split('\0')
-                                          if name and TEST_FILE.search(name) and (ROOT / name).is_file()]
+                                          if name and TEST_FILE.search(name) and (ROOT / name).is_file()
+                                          and not (ROOT / name).is_symlink()
+                                          and not ((Path(export) / name).is_file()
+                                                   and (Path(export) / name).read_bytes() == (ROOT / name).read_bytes())]
                                 if listed:
                                     log.write(f"\n# {item['id']}: inferred changed tests {', '.join(listed)}\n")
                             for test in listed:
@@ -2785,6 +2794,16 @@ def stage(args):
     seed_contract = f'runs/{run}/seed-contract.md' if seed_source else None
     skillset = stage_skillset(n)
     tink = shutil.which('tink') if skillset else None
+    require_tink = False
+    if tink:  # The committed policy, read before any checkout exists, decides whether a missing skill blocks.
+        shown = run_git(ROOT, 'show', f'HEAD:{CHECK_POLICY}')
+        if shown.returncode == 0:
+            try:
+                require_tink = json.loads(shown.stdout).get('require_tink', False)
+            except (ValueError, AttributeError):
+                raise ValueError(f'{CHECK_POLICY} at HEAD is not a JSON object') from None
+            if not isinstance(require_tink, bool):
+                raise ValueError(f'{CHECK_POLICY} at HEAD: require_tink must be true or false')
     if tink:
         require_tink_use(tink)
     stage_dir = STAGE_DIRS[n]
@@ -2903,8 +2922,7 @@ def stage(args):
         fetch = f'review the pin, then run: tink library fetch .tink/skillsets/{skillset}.json'
         # Skills are optional, so a library without them opens the stage unless the policy requires Tink.
         # 2026-12-02 Mac dogfood: a missing skill blocked every build stage on a machine that never fetched them.
-        policy = ROOT / CHECK_POLICY
-        if failure and '[not_found]' in failure and not (policy.is_file() and read_json(policy).get('require_tink') is True):
+        if failure and '[not_found]' in failure and not require_tink:
             print(f'skills: skipped ({failure}); the agent will run without stage disciplines. To add them, {fetch}')
         elif failure:
             if '[not_found]' in failure:

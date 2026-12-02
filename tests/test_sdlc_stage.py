@@ -422,6 +422,23 @@ class HereMode(StageBase):
         self.assertIn('stage not opened: fix the skillset problem above', result.stderr)
         self.assertFalse((self.wt / 'r').exists())
 
+    def test_the_committed_policy_decides_a_missing_skill_before_any_checkout(self):
+        self.new_run('r')
+        policy = self.root / '_system/verification.json'
+        # An uncommitted require_tink does not block: the committed policy decides.
+        committed = policy.read_text() if policy.exists() else None
+        policy.write_text(json.dumps({'require_tink': True, 'checks': [PASSING]}))
+        result = self.stage('r', 3, env={**IDENT, 'TINK_MISSING': '1'})
+        self.assertIn('skills: skipped', result.stdout)
+        for bad, message in (('[1]', 'is not a JSON object'), ('{"require_tink": "true"}', 'must be true or false')):
+            self.new_run(f'bad-{len(bad)}')
+            policy.write_text(bad)
+            self.git('add', '_system/verification.json')
+            self.git('commit', '-qm', 'TEST bad policy', env=IDENT)
+            self.refuses(f'bad-{len(bad)}', 3, message=message, env={**IDENT, 'TINK_MISSING': '1'})
+        if committed is not None:
+            policy.write_text(committed)
+
     def test_check_writes_nothing(self):
         self.new_run('r')
         before = self.snapshot_state()
