@@ -243,12 +243,16 @@ class TinkeryIntake(StageBase):
         receipt = self.seed.parent / 'seed-confirmation.json'
         for key, value in [('declaration', 'declared: human'), ('declaration', 'not declared'),
                            ('identity', 'verified'), ('action', ''), ('action', '  '), ('action', None),
-                           ('by', 'agent'), ('extra', 'TEST')]:
+                           ('action', ['x']), ('by', 'agent'), ('by', 'human'), ('extra', 'TEST')]:
             with self.subTest(key=key, value=value):
                 confirmation = copy.deepcopy(original)
                 confirmation['actor'][key] = value
                 receipt.write_text(json.dumps(confirmation))
                 self.refuse(self.verifier(), 'agent confirmation needs agent attribution')
+        confirmation = copy.deepcopy(original)
+        del confirmation['actor']['action']
+        receipt.write_text(json.dumps(confirmation))
+        self.refuse(self.verifier(), 'agent confirmation needs agent attribution')
 
     def test_v3_unverified_draft_and_changed_attribution_refuse(self):
         self.agent_receipt()
